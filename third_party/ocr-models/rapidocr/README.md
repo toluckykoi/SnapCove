@@ -1,0 +1,30 @@
+# RapidOCR PP-OCRv6 Medium Models
+
+SnapCove uses the highest-quality PP-OCRv6 OCR models published by the
+RapidOCR project. These files are intentionally not replaced by the smaller
+or lower-precision variants.
+
+| File | Role | SHA-256 |
+|---|---|---|
+| `PP-OCRv6_det_medium.onnx` | text detector | `92078b7355007ccfffcd4c8cd441a3afd4538904d06881b29a155e1e679907c2` |
+| `PP-OCRv6_rec_medium.onnx` | text recognizer | `eef444829dbbe18d7fea59a3f6eb75647518d2b3a9568d27c92e42940204894b` |
+| `ppocrv6_dict.txt` | recognizer dictionary | `b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d` |
+| `ch_PP-LCNet_x1_0_textline_ori_cls_server.onnx` | 0°/180° line classifier | `7d3c02ef6c7da8ae08b4347cc7695b2081aae68c325d64375724ecf39c99e743` |
+
+Sources:
+
+- `https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/`
+- `https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.9.2/onnx/PP-OCRv5/cls/`
+
+Download/repair with:
+
+```powershell
+scripts/download-ocr-models.ps1
+```
+
+```bash
+scripts/download-ocr-models.sh
+```
+
+The models are distributed under the Apache-2.0 terms of the RapidOCR project.
+See `third_party/rapidocrlite/LICENSE` for the engine license.

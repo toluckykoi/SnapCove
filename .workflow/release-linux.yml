@@ -1,0 +1,47 @@
+version: '1.0'
+name: snapcove-release
+displayName: SnapCove 三端发布流水线
+triggers:
+  push:
+    branches:
+      include:
+        - main
+    tags:
+      prefix:
+        - v
+stages:
+  - stage: build-linux
+    displayName: Linux 云端构建
+    strategy:
+      naturally: {}
+    trigger: auto
+    steps:
+      - name: 检出代码
+        plugin: checkout
+      - name: 构建并打包
+        plugin: build@gcc
+        params:
+          commands:
+            - ./scripts/ci/ci-linux.sh
+          artifacts:
+            - name: BUILD_ARTIFACT
+              path:
+                - ./dist
+      - name: 发布 Linux 产物
+        plugin: publish@general_artifacts
+        params:
+          dependArtifact: BUILD_ARTIFACT
+          artifactName: snapcove-linux
+          artifactRepository: default
+  - stage: release-gitee
+    displayName: 创建 Gitee 发行版并上传
+    strategy:
+      fastfail: {}
+    trigger: auto
+    steps:
+      - name: 创建发行版
+        plugin: build@gcc
+        params:
+          commands:
+            - export GITEE_REPO="${GITEE_REPO}" && export GITEE_TOKEN="${GITEE_TOKEN}"
+            - ./scripts/ci/gitee-release.sh dist

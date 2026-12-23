@@ -1,0 +1,5 @@
+SnapCove Linux third-party build
+x264:   stable (0.165.x, static, asm enabled)
+FFmpeg: 7.1 (shared, GPL, bundled static x264)
+OpenCV: 4.14.0 (shared, modules: core imgproc)
+Built:  2026-12-15T16:20:42Z

@@ -1,0 +1,14 @@
+prefix=/home/user/Documents/Project/SnapCove/third_party/linux/ffmpeg
+exec_prefix=${prefix}
+libdir=/tmp/snapcove-deps-build/ffmpeg/lib
+includedir=/tmp/snapcove-deps-build/ffmpeg/include
+
+Name: libavutil
+Description: FFmpeg utility library
+Version: 59.39.100
+Requires: 
+Requires.private: 
+Conflicts:
+Libs: -L${libdir}  -lavutil 
+Libs.private: -pthread -lm -latomic
+Cflags: -I${includedir}

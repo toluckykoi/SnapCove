@@ -1,0 +1,14 @@
+prefix=/home/user/Documents/Project/SnapCove/third_party/linux/ffmpeg
+exec_prefix=${prefix}
+libdir=/tmp/snapcove-deps-build/ffmpeg/lib
+includedir=/tmp/snapcove-deps-build/ffmpeg/include
+
+Name: libpostproc
+Description: FFmpeg postprocessing library
+Version: 58.3.100
+Requires: 
+Requires.private: libavutil >= 59.39.100
+Conflicts:
+Libs: -L${libdir}  -lpostproc 
+Libs.private: -lm -latomic
+Cflags: -I${includedir}

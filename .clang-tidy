@@ -1,0 +1,11 @@
+---
+Checks: >
+  bugprone-*,
+  modernize-*,
+  performance-*,
+  -modernize-use-trailing-return-type,
+  -modernize-return-braced-init-list,
+  -bugprone-easily-swappable-parameters
+WarningsAsErrors: ''
+HeaderFilterRegex: 'libs/.*|apps/.*|plugins/.*'
+FormatStyle: file

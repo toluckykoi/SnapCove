@@ -1,0 +1,17 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <qresource prefix="/snapcove">
+        <file alias="i18n/zh_CN.json">i18n/zh_CN.json</file>
+        <file alias="i18n/zh_TW.json">i18n/zh_TW.json</file>
+        <file alias="i18n/en_US.json">i18n/en_US.json</file>
+        <file alias="i18n/ja_JP.json">i18n/ja_JP.json</file>
+        <file alias="i18n/ko_KR.json">i18n/ko_KR.json</file>
+        <file alias="i18n/ru_RU.json">i18n/ru_RU.json</file>
+        <file alias="i18n/de_DE.json">i18n/de_DE.json</file>
+        <file alias="icons/check.png">icons/check.png</file>
+        <file alias="icons/check@2x.png">icons/check@2x.png</file>
+        <file alias="icons/snapcove-256.png">icons/snapcove-256.png</file>
+        <file alias="licenses/LGPL-3.0.txt">licenses/LGPL-3.0.txt</file>
+        <file alias="licenses/Apache-2.0.txt">licenses/Apache-2.0.txt</file>
+    </qresource>
+</RCC>

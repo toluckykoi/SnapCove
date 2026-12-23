@@ -1,0 +1,75 @@
+#!/bin/sh
+
+# @Author      ：幸运锦鲤
+# @Time        : 2026-12-02
+# @version     : sh
+# @Update time : 2026-12-21
+# @Description : DEB/RPM 卸载或升级前脚本：安全终止正在运行的 SnapCove 进程
+
+set -u
+
+prefix="${SNAPCOVE_PREFIX:-@CMAKE_INSTALL_PREFIX@}"
+executable="$prefix/bin/SnapCove"
+
+
+case "${1:-}" in
+    remove|upgrade|deconfigure|0|1)
+        ;;
+    *)
+        exit 0
+        ;;
+esac
+
+
+
+
+is_snapcove_pid()
+{
+    pid=$1
+    [ -d "/proc/$pid" ] || return 1
+    executable_link=$(readlink "/proc/$pid/exe" 2>/dev/null) || return 1
+    case "$executable_link" in
+        "$executable"|"$executable (deleted)")
+            return 0
+            ;;
+    esac
+    return 1
+}
+
+snapcove_pids=""
+for proc_dir in /proc/[0-9]*; do
+    [ -d "$proc_dir" ] || continue
+    pid=${proc_dir#/proc/}
+    [ "$pid" = "$$" ] && continue
+    is_snapcove_pid "$pid" && snapcove_pids="$snapcove_pids $pid"
+done
+
+if [ -n "$snapcove_pids" ]; then
+    for pid in $snapcove_pids; do
+
+
+        is_snapcove_pid "$pid" && kill -TERM "$pid" 2>/dev/null || true
+    done
+
+
+
+    remaining="$snapcove_pids"
+    attempt=0
+    while [ "$attempt" -lt 50 ]; do
+        remaining=""
+        for pid in $snapcove_pids; do
+            if is_snapcove_pid "$pid" && kill -0 "$pid" 2>/dev/null; then
+                remaining="$remaining $pid"
+            fi
+        done
+        [ -z "$remaining" ] && break
+        sleep 0.1
+        attempt=$((attempt + 1))
+    done
+
+    for pid in $remaining; do
+        is_snapcove_pid "$pid" && kill -KILL "$pid" 2>/dev/null || true
+    done
+fi
+
+exit 0

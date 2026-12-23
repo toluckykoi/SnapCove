@@ -1,0 +1,14 @@
+prefix=/home/user/Documents/Project/SnapCove/third_party/linux/ffmpeg
+exec_prefix=${prefix}
+libdir=/tmp/snapcove-deps-build/ffmpeg/lib
+includedir=/tmp/snapcove-deps-build/ffmpeg/include
+
+Name: libavcodec
+Description: FFmpeg codec library
+Version: 61.19.100
+Requires: 
+Requires.private: libavutil >= 59.39.100
+Conflicts:
+Libs: -L${libdir}  -lavcodec 
+Libs.private: -pthread -lm -latomic -L/tmp/snapcove-deps-build/x264/lib -lx264 -lpthread -lm -ldl
+Cflags: -I${includedir}

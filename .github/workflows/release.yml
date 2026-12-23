@@ -1,0 +1,286 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '发布版本号（如 1.0.0）。留空则自动从 CMakeLists.txt 读取。'
+        required: false
+        default: ''
+      publish:
+        description: '是否创建 GitHub Release 并上传产物（false 只构建不发布）'
+        required: true
+        type: choice
+        default: 'false'
+        options:
+          - 'true'
+          - 'false'
+      macos_arch:
+        description: 'macOS 目标架构：universal / arm64 / x86_64'
+        required: true
+        type: choice
+        default: 'universal'
+        options:
+          - universal
+          - arm64
+          - x86_64
+      skip_macos:
+        description: '跳过 macOS 构建（未配置 macOS 签名环境时使用）'
+        required: true
+        type: choice
+        default: 'false'
+        options:
+          - 'true'
+          - 'false'
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    name: Linux x86_64
+    runs-on: ubuntu-22.04
+    env:
+      CMAKE_PREFIX_PATH: ${{ github.workspace }}/qt
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build pkg-config glslang-tools rpm \
+            libpulse-dev libatspi2.0-dev \
+            libx11-dev libxext-dev libxrandr-dev libxfixes-dev libxi-dev libxtst-dev \
+            libxcomposite-dev libxrender-dev libxinerama-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-sync1 libxcb-randr0 \
+            libxcb-xfixes0 libxcb-shm0 libxcb-util1 libx11-xcb1 libgl1 libegl1
+
+      - name: 安装 Qt 6.5.3
+        run: |
+          wget -q https://github.com/miurahr/aqtinstall/releases/latest/download/aqt_x86_64_linux_installer.zip
+          unzip -q aqt_x86_64_linux_installer.zip
+          ./aqt_x86_64_linux_installer install-qt linux desktop 6.5.3 linux_gcc_64 \
+            -O "${{ github.workspace }}/qt" \
+            -m qtmultimedia qtsvg qtimageformats qttranslations
+
+      - name: 构建并打包
+        run: |
+          scripts/build-linux.sh --package --no-install-deps -j 4
+
+      - name: 收集产物
+        run: |
+          mkdir -p dist
+          cp build/linux-release/SnapCove-*-Linux-* dist/ || true
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnapCove-Linux-x86_64
+          path: dist/
+          if-no-files-found: error
+
+  windows:
+    name: Windows x86_64
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 NSIS
+        run: |
+          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
+            winget install --id NSIS.NSIS --silent --accept-package-agreements --accept-source-agreements
+          }
+          # 重新进入会话后把 makensis 加入 PATH
+          $nsis = Get-ChildItem "$env:LOCALAPPDATA\Programs\NSIS\makensis.exe" -ErrorAction SilentlyContinue
+          if ($nsis) { echo "$($nsis.DirectoryName)" >> $env:GITHUB_PATH }
+        shell: pwsh
+
+      - name: 安装 Qt 6.5.3 (msvc2019_64)
+        run: |
+          pip install aqtinstall
+          aqt install-qt windows desktop 6.5.3 win64_msvc2019_64 `
+            -O "${{ github.workspace }}\qt" `
+            -m qtmultimedia qtsvg qtimageformats qttranslations
+          echo "QT_ROOT=${{ github.workspace }}\qt\6.5.3\msvc2019_64" >> $env:GITHUB_ENV
+        shell: pwsh
+
+      - name: 配置 Windows 环境变量
+        run: |
+          # 使用 CI 自带的 VS2022 BuildTools 路径覆盖 env-windows.ps1 中的固定版本
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $install = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $msvc = Get-ChildItem "$install\VC\Tools\MSVC" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          $sdkRoot = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10" -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq '10.0.26100.0' } | Select-Object -First 1
+          $sdkVersion = if ($sdkRoot) { $sdkRoot.Name } else { '10.0.22621.0' }
+          $cmakeBin = "$install\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
+          $ninjaBin = "$install\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja"
+          @"
+          `$msvcRoot = '$($msvc.FullName)'
+          `$sdkRoot = '${env:ProgramFiles(x86)}\Windows Kits\10'
+          `$sdkVersion = '$sdkVersion'
+          `$qtRoot = '${{ github.workspace }}\qt\6.5.3\msvc2019_64'
+          `$cmakeBin = '$cmakeBin'
+          `$ninjaBin = '$ninjaBin'
+          "# | Out-File -FilePath "$env:RUNNER_TEMP\env-windows-ci.ps1" -Encoding utf8
+        shell: pwsh
+
+      - name: 构建并打包
+        run: |
+          # 让 env-windows.ps1 的可变部分读取 CI 生成的环境（不改动仓库脚本）
+          (Get-Content scripts\env-windows.ps1 -Raw) -replace '\$msvcRoot = .*','. $env:RUNNER_TEMP\env-windows-ci.ps1' | Out-Null
+          # 直接复用 build-windows.ps1：它引用固定路径，这里改为先运行生成的 env
+          $env:MSVC_VER = $null
+          . $env:RUNNER_TEMP\env-windows-ci.ps1
+          $env:COMSPEC = 'C:\Windows\SysWOW64\cmd.exe'
+          # 用 CI 探测到的路径生成同款环境变量
+          $env:MSVC_ROOT = $msvcRoot
+          $env:SDK_ROOT = $sdkRoot
+          $env:SDK_VER = $sdkVersion
+          $env:QT_ROOT = $qtRoot
+          $env:CMAKE_BIN = $cmakeBin
+          $env:NINJA_BIN = $ninjaBin
+          $env:VCToolsInstallDir = "$msvcRoot\"
+          $env:WindowsSdkDir = "$sdkRoot\"
+          $env:WindowsSDKVersion = "$sdkVersion\"
+          $env:INCLUDE = @(
+            (Join-Path $msvcRoot 'include')
+            (Join-Path $sdkRoot "Include\$sdkVersion\ucrt")
+            (Join-Path $sdkRoot "Include\$sdkVersion\shared")
+            (Join-Path $sdkRoot "Include\$sdkVersion\um")
+            (Join-Path $sdkRoot "Include\$sdkVersion\winrt")
+            (Join-Path $sdkRoot "Include\$sdkVersion\cppwinrt")
+          ) -join ';'
+          $env:LIB = @(
+            (Join-Path $msvcRoot 'lib\x64')
+            (Join-Path $sdkRoot "Lib\$sdkVersion\ucrt\x64")
+            (Join-Path $sdkRoot "Lib\$sdkVersion\um\x64")
+          ) -join ';'
+          $env:PATH = (@(
+            (Join-Path $msvcRoot 'bin\Hostx64\x64')
+            (Join-Path $sdkRoot "bin\$sdkVersion\x64")
+            (Join-Path $qtRoot 'bin')
+            $cmakeBin
+            $ninjaBin
+          ) + @($env:PATH -split ';' | Where-Object { $_ })) -join ';'
+          # 项目路径为纯 ASCII（github.workspace），跳过 subst 分支
+          & scripts\build-windows.ps1 -Package -Jobs 4
+        shell: pwsh
+
+      - name: 收集产物
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Get-ChildItem build\ninja-release -Filter 'SnapCove-*-Windows-*' -File |
+            Copy-Item -Destination dist
+          Get-ChildItem dist | Select-Object Name, Length
+        shell: pwsh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnapCove-Windows-x86_64
+          path: dist/
+          if-no-files-found: error
+
+  macos:
+    name: macOS ${{ inputs.macos_arch || 'universal' }}
+    runs-on: macos-14
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_macos == 'true') }}
+    env:
+      CMAKE_PREFIX_PATH: ${{ github.workspace }}/qt
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Qt 6.5.3
+        run: |
+          pip3 install aqtinstall
+          aqt install-qt mac desktop 6.5.3 macos \
+            -O "${{ github.workspace }}/qt" \
+            -m qtmultimedia qtsvg qtimageformats qttranslations
+
+      - name: 编译内置依赖（FFmpeg / OpenCV）
+        run: |
+          scripts/build-macos-deps.sh --arch ${{ inputs.macos_arch || 'universal' }} -j 4
+
+      - name: 构建并打包
+        run: |
+          scripts/build-macos.sh --package --arch ${{ inputs.macos_arch || 'universal' }} -j 4
+
+      - name: 收集产物
+        run: |
+          mkdir -p dist
+          cp build/macos-release-${{ inputs.macos_arch || 'universal' }}/SnapCove-*-macOS-* dist/ || true
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnapCove-macOS-${{ inputs.macos_arch || 'universal' }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: 创建 GitHub Release
+    needs: [linux, windows, macos]
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish == 'true') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 解析版本号
+        id: version
+        run: |
+          if [[ -n "${{ inputs.version }}" ]]; then
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            v="$(sed -n 's/^project(SnapCove VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+            echo "version=${v}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 下载三端产物
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: 生成发布说明
+        id: notes
+        run: |
+          {
+            echo "## 构建信息"
+            echo ""
+            echo "- Linux x86_64：TGZ / DEB / RPM / AppImage"
+            echo "- Windows x86_64：NSIS 安装包 / ZIP 绿色版"
+            echo "- macOS：DMG / TGZ"
+            echo ""
+            echo "> 由 GitHub Actions 自动构建。"
+          } > RELEASE_NOTES.md
+          echo "notes=$GITHUB_WORKSPACE/RELEASE_NOTES.md" >> "$GITHUB_OUTPUT"
+
+      - name: 创建 Release 并上传产物
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v${{ steps.version.outputs.version }}"
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            tag="${{ github.ref_name }}"
+          fi
+          gh release create "$tag" artifacts/* \
+            --repo "${{ github.repository }}" \
+            --title "SnapCove v${{ steps.version.outputs.version }}" \
+            --notes-file "${{ steps.notes.outputs.notes }}" \
+            --draft

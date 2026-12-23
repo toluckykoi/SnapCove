@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="snapcove-tile-small" x1="160" y1="100" x2="860" y2="930" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F4F8FF"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="216" fill="url(#snapcove-tile-small)"/>
+  <rect x="72" y="72" width="880" height="880" rx="208" fill="none" stroke="#DCE7F7" stroke-width="8"/>
+  <rect x="300" y="300" width="424" height="424" rx="64" fill="#B9D8FF" fill-opacity="0.35"/>
+  <g fill="none" stroke="#0B63F6" stroke-width="100" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 300 420 V 300 H 420"/>
+    <path d="M 604 300 H 724 V 420"/>
+    <path d="M 724 604 V 724 H 604"/>
+    <path d="M 420 724 H 300 V 604"/>
+  </g>
+  <path d="M 512 390 Q 534 490 634 512 Q 534 534 512 634 Q 490 534 390 512 Q 490 490 512 390 Z" fill="#0B63F6"/>
+  <circle cx="512" cy="512" r="40" fill="#8FE8FF"/>
+</svg>

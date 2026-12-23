@@ -1,0 +1,14 @@
+prefix=/home/user/Documents/Project/SnapCove/third_party/linux/ffmpeg
+exec_prefix=${prefix}
+libdir=/tmp/snapcove-deps-build/ffmpeg/lib
+includedir=/tmp/snapcove-deps-build/ffmpeg/include
+
+Name: libswresample
+Description: FFmpeg audio resampling library
+Version: 5.3.100
+Requires: 
+Requires.private: libavutil >= 59.39.100
+Conflicts:
+Libs: -L${libdir}  -lswresample 
+Libs.private: -lm -latomic
+Cflags: -I${includedir}

@@ -1,0 +1,161 @@
+#!/bin/sh
+
+# @Author      ：幸运锦鲤
+# @Time        : 2026-11-30
+# @version     : sh
+# @Update time : 2026-12-21
+# @Description : DEB/RPM 卸载后脚本：清理用户级菜单入口、用户数据与状态文件
+
+set -u
+
+state_dir="${SNAPCOVE_STATE_DIR:-/var/lib/snapcove}"
+state_file="$state_dir/desktop-entry-user"
+
+
+
+
+case "${1:-}" in
+    remove|purge|0)
+        ;;
+    *)
+        exit 0
+        ;;
+esac
+
+target_users=""
+
+add_user()
+{
+    candidate=$1
+    case "$candidate" in
+        ""|root)
+            return 0
+            ;;
+    esac
+
+    case "$candidate" in
+        *[!A-Za-z0-9._-]*)
+            return 0
+            ;;
+    esac
+    case " $target_users " in
+        *" $candidate "*)
+            return 0
+            ;;
+    esac
+    target_users="$target_users $candidate"
+}
+
+if [ -r "$state_file" ]; then
+    while IFS= read -r candidate || [ -n "$candidate" ]; do
+        candidate=$(printf '%s' "$candidate" | tr -d '\r')
+        add_user "$candidate"
+    done < "$state_file"
+fi
+
+add_user "${SUDO_USER:-}"
+add_user "${DOAS_USER:-}"
+
+if [ -n "${PKEXEC_UID:-}" ]; then
+    candidate=$(getent passwd "$PKEXEC_UID" 2>/dev/null | cut -d: -f1)
+    add_user "$candidate"
+fi
+
+remove_path()
+{
+    path=$1
+    if [ -L "$path" ]; then
+
+        rm -f -- "$path" 2>/dev/null || true
+    elif [ -d "$path" ]; then
+        rm -rf -- "$path" 2>/dev/null || true
+    elif [ -f "$path" ]; then
+        rm -f -- "$path" 2>/dev/null || true
+    fi
+}
+
+
+
+
+remove_path_under_home()
+{
+    path=$1
+    parent=$(dirname -- "$path")
+    parent_real=$(readlink -f -- "$parent" 2>/dev/null || true)
+    case "$parent_real" in
+        "$home_real"|"$home_real"/*)
+            remove_path "$path"
+            ;;
+    esac
+}
+
+cleanup_user()
+{
+    user=$1
+    home_dir=$(getent passwd "$user" 2>/dev/null | cut -d: -f6)
+
+
+    case "$home_dir" in
+        ""|/|/root|/root/*)
+            return 0
+            ;;
+        /*)
+            ;;
+        *)
+            return 0
+            ;;
+    esac
+    [ -d "$home_dir" ] || return 0
+
+    home_real=$(readlink -f -- "$home_dir" 2>/dev/null || true)
+    case "$home_real" in
+        ""|/|/root|/root/*)
+            return 0
+            ;;
+    esac
+
+
+
+    home_dir=$home_real
+
+
+
+    remove_path_under_home "$home_dir/.local/share/SnapCove"
+    remove_path_under_home "$home_dir/.local/share/applications/snapcove.desktop"
+
+
+
+    if [ -n "${XDG_DATA_HOME:-}" ]; then
+        case "$XDG_DATA_HOME" in
+            "$home_dir"/*)
+                remove_path_under_home "$XDG_DATA_HOME/SnapCove"
+                remove_path_under_home "$XDG_DATA_HOME/applications/snapcove.desktop"
+                ;;
+        esac
+    fi
+
+    if [ -d "$home_dir/.local/share/applications" ]; then
+        if command -v runuser >/dev/null 2>&1; then
+            runuser -u "$user" -- env -u XDG_DATA_HOME HOME="$home_dir" \
+                sh -c 'command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$1" >/dev/null 2>&1 || true' \
+                sh "$home_dir/.local/share/applications" \
+                >/dev/null 2>&1 || true
+        elif command -v su >/dev/null 2>&1; then
+            su -s /bin/sh -c \
+                'command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$1" >/dev/null 2>&1 || true' \
+                "$user" sh "$home_dir/.local/share/applications" \
+                >/dev/null 2>&1 || true
+        fi
+    fi
+}
+
+for user in $target_users; do
+    cleanup_user "$user"
+done
+
+
+
+rm -f -- "$state_file" 2>/dev/null || true
+rmdir -- "$state_dir" 2>/dev/null || true
+
+exit 0

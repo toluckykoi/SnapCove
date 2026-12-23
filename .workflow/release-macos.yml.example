@@ -1,0 +1,31 @@
+# 需要自托管主机组：
+#   1. 在 Gitee Go 控制台创建主机组（macOS 主机需安装 Xcode 15+、Qt 6.5.3、nasm、ninja）
+#   2. 将 hostGroupID 替换为实际值，并添加主机
+# 未配置主机组时此流水线会失败，可删除本文件。
+version: '1.0'
+name: snapcove-release-macos
+displayName: SnapCove macOS 发布（自托管）
+triggers:
+  push:
+    tags:
+      prefix:
+        - v
+stages:
+  - stage: build-macos
+    displayName: macOS 自托管构建
+    strategy:
+      naturally: {}
+    trigger: manual
+    steps:
+      - name: 构建并打包
+        plugin: shell@agent
+        params:
+          hostGroupID: <your-macos-host-group-id>
+          script: |
+            ./scripts/ci/ci-macos.sh
+      - name: 发布 macOS 产物
+        plugin: publish@general_artifacts
+        params:
+          dependArtifact: BUILD_ARTIFACT
+          artifactName: snapcove-macos
+          artifactRepository: default

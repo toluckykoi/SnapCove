@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SnapCove
+Comment=Screenshot and annotation tool
+Exec=@SNAPCOVE_DESKTOP_EXEC@
+Icon=@SNAPCOVE_DESKTOP_ICON@
+Terminal=false
+Categories=Graphics;
+StartupNotify=false
+StartupWMClass=SnapCove

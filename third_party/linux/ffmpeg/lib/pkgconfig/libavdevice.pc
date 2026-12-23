@@ -1,0 +1,14 @@
+prefix=/home/user/Documents/Project/SnapCove/third_party/linux/ffmpeg
+exec_prefix=${prefix}
+libdir=/tmp/snapcove-deps-build/ffmpeg/lib
+includedir=/tmp/snapcove-deps-build/ffmpeg/include
+
+Name: libavdevice
+Description: FFmpeg device handling library
+Version: 61.3.100
+Requires: 
+Requires.private: libavformat >= 61.7.100, libavcodec >= 61.19.100, libavutil >= 59.39.100
+Conflicts:
+Libs: -L${libdir}  -lavdevice 
+Libs.private: -lm -latomic
+Cflags: -I${includedir}

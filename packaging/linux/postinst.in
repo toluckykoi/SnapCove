@@ -1,0 +1,86 @@
+#!/bin/sh
+
+# @Author      ：幸运锦鲤
+# @Time        : 2026-11-30
+# @version     : sh
+# @Update time : 2026-12-21
+# @Description : DEB/RPM 安装后脚本：以登录用户身份创建用户级桌面菜单入口并记录用户
+
+set -u
+
+prefix="${SNAPCOVE_PREFIX:-@CMAKE_INSTALL_PREFIX@}"
+helper="$prefix/bin/snapcove-desktop-entry"
+desktop_source="$prefix/share/applications/snapcove.desktop"
+state_dir="${SNAPCOVE_STATE_DIR:-/var/lib/snapcove}"
+state_file="$state_dir/desktop-entry-user"
+
+target_user="${SUDO_USER:-${DOAS_USER:-}}"
+if [ -z "$target_user" ] && [ -n "${PKEXEC_UID:-}" ]; then
+    target_user=$(getent passwd "$PKEXEC_UID" 2>/dev/null | cut -d: -f1)
+fi
+
+case "$target_user" in
+    ""|root)
+        echo "SnapCove: 未检测到普通登录用户，跳过用户级菜单入口。" >&2
+        echo "SnapCove: 可运行 $helper install 手动创建。" >&2
+        exit 0
+        ;;
+esac
+
+home_dir=$(getent passwd "$target_user" 2>/dev/null | cut -d: -f6)
+case "$home_dir" in
+    ""|/|/root|/root/*)
+        echo "SnapCove: 用户 $target_user 的家目录无效，跳过菜单入口。" >&2
+        exit 0
+        ;;
+    /*)
+        ;;
+    *)
+        echo "SnapCove: 用户 $target_user 的家目录无效，跳过菜单入口。" >&2
+        exit 0
+        ;;
+esac
+if [ ! -d "$home_dir" ]; then
+    echo "SnapCove: 用户 $target_user 的家目录不存在，跳过菜单入口。" >&2
+    exit 0
+fi
+
+
+
+
+home_real=$(readlink -f -- "$home_dir" 2>/dev/null || true)
+case "$home_real" in
+    ""|/|/root|/root/*)
+        echo "SnapCove: 用户 $target_user 的家目录无效，跳过菜单入口。" >&2
+        exit 0
+        ;;
+esac
+home_dir=$home_real
+
+
+
+
+
+if mkdir -p "$state_dir" 2>/dev/null; then
+    if [ ! -r "$state_file" ] \
+        || ! grep -qxF -- "$target_user" "$state_file" 2>/dev/null; then
+        printf '%s\n' "$target_user" >> "$state_file" 2>/dev/null || true
+    fi
+fi
+
+if [ ! -x "$helper" ] || [ ! -f "$desktop_source" ]; then
+    echo "SnapCove: 缺少 $helper 或 $desktop_source，跳过菜单入口。" >&2
+    exit 0
+fi
+
+if command -v runuser >/dev/null 2>&1; then
+    runuser -u "$target_user" -- \
+        env -u XDG_DATA_HOME HOME="$home_dir" "$helper" install \
+        >/dev/null 2>&1 || true
+else
+    su -s /bin/sh -c \
+        'env -u XDG_DATA_HOME HOME="$1" "$2" install' "$target_user" sh "$home_dir" "$helper" \
+        >/dev/null 2>&1 || true
+fi
+
+exit 0

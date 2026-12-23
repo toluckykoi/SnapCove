@@ -1,0 +1,50 @@
+add_library(snapcove_core STATIC
+    include/snapcove/SnapCoveActionRegistry.h
+    include/snapcove/SnapCoveAnnotationRegistry.h
+    include/snapcove/SnapCoveEventBus.h
+    include/snapcove/SnapCoveExporterRegistry.h
+    include/snapcove/SnapCovePluginHost.h
+    include/snapcove/SnapCoveSingleInstanceGuard.h
+    include/snapcove/SnapCoveTranslationService.h
+    include/snapcove/SnapCoveUiRegistry.h
+    src/SnapCoveLog.cpp
+    src/SnapCoveLoggerService.cpp
+    src/SnapCoveAppPaths.cpp
+    src/SnapCovePlatformFont.cpp
+    include/snapcove/SnapCovePlatformFont.h
+    src/SnapCoveConfigService.cpp
+    src/SnapCoveEventBus.cpp
+    src/SnapCoveActionRegistry.cpp
+    src/SnapCoveStorageService.cpp
+    src/SnapCoveTranslationService.cpp
+    src/SnapCoveUiRegistry.cpp
+    src/SnapCoveAnnotationRegistry.cpp
+    src/SnapCoveExporterRegistry.cpp
+    src/SnapCoveBuiltinExporters.cpp
+    src/SnapCoveStaticPluginRegistry.cpp
+    src/SnapCovePluginContextImpl.cpp
+    src/SnapCovePluginHost.cpp
+    src/SnapCoveSingleInstanceGuard.cpp
+    src/SnapCoveHistoryPreview.cpp
+    src/SnapCoveHistoryService.cpp
+    src/SnapCoveDiagnostics.cpp
+    src/SnapCoveMemory.cpp
+    include/snapcove/SnapCoveMemory.h
+    src/SnapCoveCrashHandler.cpp)
+
+target_include_directories(snapcove_core
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+target_link_libraries(snapcove_core
+    PUBLIC
+        snapcove_api
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Sql
+    PRIVATE
+        Qt6::Network)
+
+snapCoveConfigureTarget(snapcove_core)
