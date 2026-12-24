@@ -115,7 +115,28 @@ git clone git@gitee.com:snapcove/SnapCove.git
 cd SnapCove
 ```
 
-OCR 模型已随仓库分发。如模型缺失或损坏，可重新下载（带 SHA-256 校验与重试）：
+> ⚠️ **大体积第三方二进制已外置（不入 Git）**：GitHub 单文件上限 100MB，`opencv_world4140d.dll`（128MB）、`avcodec-63.dll`（117MB）等文件已从仓库移除，改由 **Gitee Release v1.0.0 资产**分发（<https://gitee.com/snapcove/SnapCove/releases/tag/v1.0.0>）。克隆后请先运行还原脚本，自动下载、拼接分卷并校验 SHA-256：
+
+```bash
+scripts/download-big-assets.sh          # macOS / Linux（全部；可选 --only <文件名> / --verify / --dry-run）
+```
+
+```powershell
+.\scripts\download-big-assets.ps1       # Windows
+```
+
+外置清单（还原脚本内置校验和，下载后逐文件核对）：
+
+| 还原目标（仓库内路径） | 文件 | 大小 | 形态 |
+|------|------|------|------|
+| `third_party/windows/opencv/build/x64/vc16/bin/opencv_world4140d.dll` | Windows OpenCV 4.14.0 Debug | 128MB | 分卷 2 片 |
+| `third_party/windows/opencv/build/x64/vc16/bin/opencv_world4140.dll` | Windows OpenCV 4.14.0 Release | 76MB | 单文件 |
+| `third_party/windows/ffmpeg/bin/avcodec-63.dll` | FFmpeg 7.x 解码库 | 117MB | 分卷 2 片 |
+| `third_party/windows/ffmpeg/bin/avfilter-12.dll` | FFmpeg 滤镜库 | 36MB | 单文件 |
+| `third_party/ocr-models/rapidocr/PP-OCRv6_det_medium.onnx` | OCR 检测模型 | 59MB | 单文件 |
+| `third_party/ocr-models/rapidocr/PP-OCRv6_rec_medium.onnx` | OCR 识别模型 | 73MB | 单文件 |
+
+OCR 模型也可从 ModelScope 直连下载（带 SHA-256 校验与重试，校验和与上表一致）：
 
 ```bash
 scripts/download-ocr-models.sh      # macOS / Linux

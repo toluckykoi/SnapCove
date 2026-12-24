@@ -2,6 +2,18 @@
 /build-linux/
 /out/
 cmake-build-*/
+
+# ---- 外置大二进制（GitHub 单文件 >100MB 拒收，改由 Release 资产分发）----
+# 从 https://gitee.com/snapcove/SnapCove/releases/tag/v1.0.0 下载还原：
+#   scripts/download-big-assets.sh   # macOS / Linux
+#   scripts\download-big-assets.ps1  # Windows
+/third_party/windows/opencv/build/x64/vc16/bin/opencv_world4140.dll
+/third_party/windows/opencv/build/x64/vc16/bin/opencv_world4140d.dll
+/third_party/windows/ffmpeg/bin/avcodec-63.dll
+/third_party/windows/ffmpeg/bin/avfilter-12.dll
+/third_party/ocr-models/rapidocr/PP-OCRv6_rec_medium.onnx
+/third_party/ocr-models/rapidocr/PP-OCRv6_det_medium.onnx
+
 *.obj
 *.exe
 !/third_party/windows/rapidocr-glslang/bin/glslang.exe

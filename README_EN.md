@@ -115,7 +115,28 @@ git clone git@gitee.com:snapcove/SnapCove.git
 cd SnapCove
 ```
 
-OCR models are shipped with the repository. If they are missing or corrupted, download them again (with SHA-256 verification and retries):
+> ⚠️ **Large third-party binaries are external to Git**: GitHub rejects single files over 100MB, so `opencv_world4140d.dll` (128MB), `avcodec-63.dll` (117MB) and others are no longer tracked. They are distributed as **Gitee Release v1.0.0 assets** (<https://gitee.com/snapcove/SnapCove/releases/tag/v1.0.0>). After cloning, run the restore script to download, join split parts and verify SHA-256:
+
+```bash
+scripts/download-big-assets.sh          # macOS / Linux (all; optional --only <file> / --verify / --dry-run)
+```
+
+```powershell
+.\scripts\download-big-assets.ps1       # Windows
+```
+
+Externalized files (the script embeds checksums and verifies each file):
+
+| Restore target (repo path) | File | Size | Form |
+|------|------|------|------|
+| `third_party/windows/opencv/build/x64/vc16/bin/opencv_world4140d.dll` | Windows OpenCV 4.14.0 Debug | 128MB | 2 parts |
+| `third_party/windows/opencv/build/x64/vc16/bin/opencv_world4140.dll` | Windows OpenCV 4.14.0 Release | 76MB | single |
+| `third_party/windows/ffmpeg/bin/avcodec-63.dll` | FFmpeg 7.x decoder | 117MB | 2 parts |
+| `third_party/windows/ffmpeg/bin/avfilter-12.dll` | FFmpeg filter | 36MB | single |
+| `third_party/ocr-models/rapidocr/PP-OCRv6_det_medium.onnx` | OCR detection model | 59MB | single |
+| `third_party/ocr-models/rapidocr/PP-OCRv6_rec_medium.onnx` | OCR recognition model | 73MB | single |
+
+OCR models can also be fetched directly from ModelScope (with SHA-256 verification and retries; checksums match the table above):
 
 ```bash
 scripts/download-ocr-models.sh      # macOS / Linux
