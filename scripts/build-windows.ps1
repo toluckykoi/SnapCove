@@ -20,6 +20,7 @@ SnapCove Windows 构建入口（Ninja Release）。
   .\scripts\build-windows.ps1              # 正式构建：清空 + 配置 + 只编译主程序 SnapCove.exe
   .\scripts\build-windows.ps1 -Test        # 测试构建：主程序 + 测试与调试工具 + 单元测试
   .\scripts\build-windows.ps1 -Package     # 正式构建 + NSIS/ZIP 安装包
+  .\scripts\build-windows.ps1 -Arch arm64  # 目标架构：x64（默认）/ arm64（NSIS/MSI/ZIP）
   .\scripts\build-windows.ps1 -Jobs 8      # 限制并行任务数（-j8 / --jobs=8 亦可）
   .\scripts\build-windows.ps1 -- -DSNAPCOVE_WITH_OPENCV=OFF   # 追加任意 CMake 参数
 
@@ -33,6 +34,7 @@ $jobs = 0
 $jobsSpecified = $false
 $runTests = $false
 $runPackage = $false
+$targetArch = 'x64'
 $extraArgs = @()
 $scriptArgs = @($args)
 $index = 0
@@ -68,9 +70,24 @@ while ($index -lt $scriptArgs.Count) {
     } elseif ($arg -match '^--?package$') {
         $runPackage = $true
         $index++
+    } elseif ($arg -eq '-Arch' -or $arg -eq '--arch') {
+        if ($index + 1 -ge $scriptArgs.Count) {
+            throw "参数 $arg 缺少架构（x64 / arm64）"
+        }
+        $targetArch = ([string]$scriptArgs[$index + 1]).ToLowerInvariant()
+        $index += 2
+    } elseif ($arg -match '^--?arch=(.+)$') {
+        $targetArch = $Matches[1].ToLowerInvariant()
+        $index++
     } else {
         throw "未知参数：$arg（见 --help）"
     }
+}
+
+if ($targetArch -eq 'amd64' -or $targetArch -eq 'x86_64') { $targetArch = 'x64' }
+if ($targetArch -eq 'aarch64') { $targetArch = 'arm64' }
+if ($targetArch -ne 'x64' -and $targetArch -ne 'arm64') {
+    throw "架构只接受 x64 / arm64：$targetArch"
 }
 
 if ($runTests -and $runPackage) {
@@ -126,10 +143,11 @@ function Get-BuildDirOccupants {
     return $occupants
 }
 
+$env:SNAPCOVE_TARGET_ARCH = $targetArch
 . (Join-Path $PSScriptRoot 'env-windows.ps1')
 
 $cmake = Join-Path $env:CMAKE_BIN 'cmake.exe'
-$cl = Join-Path $env:MSVC_ROOT 'bin\Hostx64\x64\cl.exe'
+$cl = Join-Path $env:MSVC_BIN_DIR 'cl.exe'
 $ninja = Join-Path $env:NINJA_BIN 'ninja.exe'
 
 if (-not (Test-Path -LiteralPath $cmake -PathType Leaf)) {
@@ -181,6 +199,13 @@ $configureArgs = @(
     "-DCMAKE_CXX_COMPILER=$cl"
     "-DCMAKE_MAKE_PROGRAM=$ninja"
 )
+if ($targetArch -eq 'arm64') {
+    # 声明目标处理器，供 CPack 产物命名（aarch64）与依赖运行时目录选择使用。
+    $configureArgs += '-DCMAKE_SYSTEM_PROCESSOR=ARM64'
+}
+if ($env:SNAPCOVE_WINDOWS_DEPS_DIR) {
+    $configureArgs += "-DSNAPCOVE_THIRD_PARTY_DIR=$($env:SNAPCOVE_WINDOWS_DEPS_DIR)"
+}
 if ($extraArgs.Count -gt 0) {
     $configureArgs += $extraArgs
 }

@@ -4,7 +4,7 @@
 # @Time        : 2026-11-12
 # @version     : bash
 # @Update time : 2026-12-21
-# @Description : SnapCove macOS 打包脚本，生成 DMG / TGZ，支持签名与公证
+# @Description : SnapCove macOS 打包脚本，生成 DMG / TGZ / PKG，支持签名与公证
 
 set -euo pipefail
 
@@ -26,7 +26,7 @@ DO_NOTARIZE=0
 
 usage() {
     cat <<'EOF'
-SnapCove macOS 打包脚本（DMG / TGZ）
+SnapCove macOS 打包脚本（DMG / TGZ / PKG）
 
 用法：
   scripts/package-macos.sh                             打包已有构建目录
@@ -101,7 +101,7 @@ fi
     exit 1
 }
 
-echo "==> 生成 DMG / TGZ"
+echo "==> 生成 DMG / TGZ / PKG"
 cpack --config "$BUILD_DIR/CPackConfig.cmake" -C Release -G "DragNDrop;TGZ" -B "$BUILD_DIR"
 
 DMG_PATH="$(ls -1 "$BUILD_DIR"/SnapCove-"$VERSION"-macOS-"$ARCH_TAG".dmg 2>/dev/null || true)"
@@ -155,6 +155,7 @@ resign_dmg() {
         return 0
     fi
     cp -R "$app" "$work/"
+    SIGNED_APP_PATH="$work/$app_name"
     local app_name
     app_name="$(basename "$app")"
     hdiutil detach "$mount" -quiet
@@ -185,11 +186,53 @@ resign_dmg() {
     fi
 }
 
+SIGNED_APP=""
 if [[ "$DO_SIGN" == "1" ]]; then
     resign_dmg "$DMG_PATH"
+    SIGNED_APP="$SIGNED_APP_PATH"
 else
     echo "提示：未签名（--sign 可用 SNAPCOVE_CODESIGN_IDENTITY 签名，--notarize 追加公证）。"
 fi
+
+# 生成 .pkg 安装包：优先使用已签名 .app（若本轮签名过），否则使用构建产物。
+generate_pkg() {
+    local app="${1:-}"
+    local pkg="$BUILD_DIR/SnapCove-$VERSION-macOS-$ARCH_TAG.pkg"
+    if [[ -z "$app" || ! -d "$app" ]]; then
+        echo "警告：找不到 SnapCove.app，跳过 PKG 生成" >&2
+        return 0
+    fi
+    local work
+    work="$(mktemp -d)"
+    mkdir -p "$work/root"
+    cp -R "$app" "$work/root/"
+    local component="$work/SnapCove-component.pkg"
+    echo "==> 生成 PKG（pkgbuild + productbuild）：$pkg"
+    pkgbuild --root "$work/root" \
+        --install-location /Applications \
+        --identifier com.snapcove.app \
+        --version "$VERSION" \
+        --ownership recommended \
+        "$component"
+    rm -f "$pkg"
+    if [[ -n "${SNAPCOVE_INSTALLER_IDENTITY:-}" ]]; then
+        productbuild --package "$component" \
+            --sign "$SNAPCOVE_INSTALLER_IDENTITY" "$pkg"
+    else
+        productbuild --package "$component" "$pkg"
+    fi
+    rm -rf "$work"
+    if [[ "$DO_NOTARIZE" == "1" && -f "$pkg" ]]; then
+        : "${SNAPCOVE_NOTARY_PROFILE:?--notarize 需要设置 SNAPCOVE_NOTARY_PROFILE}"
+        echo "==> 提交 PKG 公证（notarytool）"
+        xcrun notarytool submit "$pkg" \
+            --keychain-profile "$SNAPCOVE_NOTARY_PROFILE" --wait
+        xcrun stapler staple "$pkg"
+    fi
+}
+
+PKG_APP="${SIGNED_APP:-$BUILD_DIR/bin/SnapCove.app}"
+generate_pkg "$PKG_APP"
 
 echo "安装包输出："
 ls -1 "$BUILD_DIR"/SnapCove-"$VERSION"-macOS-"$ARCH_TAG".* 2>/dev/null || true

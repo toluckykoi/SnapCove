@@ -36,7 +36,7 @@ if(SNAPCOVE_OCR_DIRECTML)
             "${CMAKE_SOURCE_DIR}/third_party/rapidocrlite/src")
     target_link_libraries(snapcove_ocr
         PRIVATE
-            "${SNAPCOVE_OCR_ORT_PACKAGE_DIR}/runtimes/win-x64/native/onnxruntime.lib"
+            "${SNAPCOVE_OCR_ORT_PACKAGE_DIR}/runtimes/${SNAPCOVE_OCR_ORT_RUNTIME_DIR}/native/onnxruntime.lib"
             dxgi)
     target_compile_definitions(snapcove_ocr PRIVATE
         SNAPCOVE_OCR_DIRECTML=1)

@@ -36,6 +36,8 @@ set(CMAKE_AUTORCC ON)
 option(SNAPCOVE_BUILD_TESTS "Build SnapCove tests and test tools" OFF)
 option(SNAPCOVE_WARNINGS_AS_ERRORS "Treat warnings as errors for first-party targets" OFF)
 set(SNAPCOVE_WITH_OCR ON)
+option(SNAPCOVE_REQUIRE_GPU
+    "Fail configure when Vulkan/Metal GPU shaders cannot be compiled (CI must never fall back to CPU-only)" OFF)
 
 find_package(Qt6 6.5.3 REQUIRED COMPONENTS Core Gui Widgets Network Sql PrintSupport Concurrent Qml)
 if(SNAPCOVE_BUILD_TESTS)
@@ -149,11 +151,16 @@ if(SNAPCOVE_WITH_OCR)
 
     set(SNAPCOVE_OCR_DIRECTML OFF)
     if(WIN32)
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
+            set(SNAPCOVE_OCR_ORT_RUNTIME_DIR "win-arm64")
+        else()
+            set(SNAPCOVE_OCR_ORT_RUNTIME_DIR "win-x64")
+        endif()
         set(SNAPCOVE_OCR_ORT_PACKAGE_DIR
             "${CMAKE_CURRENT_SOURCE_DIR}/third_party/windows/onnxruntime-directml/1.24.4/pkg"
             CACHE PATH "ONNX Runtime DirectML NuGet 包解压目录")
         if(EXISTS "${SNAPCOVE_OCR_ORT_PACKAGE_DIR}/build/native/include/onnxruntime_cxx_api.h"
-                AND EXISTS "${SNAPCOVE_OCR_ORT_PACKAGE_DIR}/runtimes/win-x64/native/onnxruntime.lib")
+                AND EXISTS "${SNAPCOVE_OCR_ORT_PACKAGE_DIR}/runtimes/${SNAPCOVE_OCR_ORT_RUNTIME_DIR}/native/onnxruntime.lib")
             set(SNAPCOVE_OCR_DIRECTML ON)
         else()
             message(WARNING
@@ -185,6 +192,33 @@ if(SNAPCOVE_WITH_OCR)
     endif()
     add_subdirectory(third_party/rapidocrlite
         "${CMAKE_BINARY_DIR}/third_party/rapidocrlite")
+
+    if(SNAPCOVE_REQUIRE_GPU)
+        if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/rapidocrlite/third_party/Vulkan-Headers/include/vulkan/vulkan.h")
+            message(FATAL_ERROR
+                "SnapCove: SNAPCOVE_REQUIRE_GPU=ON，但缺少 RapidOCR 的 Vulkan-Headers，"
+                "拒绝退化为 CPU-only 构建。")
+        endif()
+        if(WIN32)
+            if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/windows/rapidocr-glslang/bin/glslang.exe")
+                message(FATAL_ERROR
+                    "SnapCove: SNAPCOVE_REQUIRE_GPU=ON，但缺少 third_party/windows/rapidocr-glslang/bin/glslang.exe。")
+            endif()
+        else()
+            find_program(_snapCoveRequireGlslang NAMES glslangValidator glslang)
+            if(NOT _snapCoveRequireGlslang)
+                message(FATAL_ERROR
+                    "SnapCove: SNAPCOVE_REQUIRE_GPU=ON，但找不到 glslangValidator/glslang（Vulkan 着色器编译必需）。")
+            endif()
+        endif()
+        if(APPLE)
+            find_program(_snapCoveRequireSpirvCross NAMES spirv-cross)
+            if(NOT _snapCoveRequireSpirvCross)
+                message(FATAL_ERROR
+                    "SnapCove: SNAPCOVE_REQUIRE_GPU=ON，但找不到 spirv-cross（Metal 着色器编译必需）。")
+            endif()
+        endif()
+    endif()
 endif()
 
 option(SNAPCOVE_WITH_OPENCV "长截图位移检测使用 OpenCV（平台内置包）" ON)
@@ -211,7 +245,8 @@ if(SNAPCOVE_WITH_OPENCV)
     if(OpenCV_FOUND)
         set(SNAPCOVE_OPENCV_FOUND TRUE)
         file(GLOB SNAPCOVE_OPENCV_RUNTIME_DLLS
-            "${OpenCV_DIR}/x64/*/bin/opencv_world*.dll")
+            "${OpenCV_DIR}/x64/*/bin/opencv_world*.dll"
+            "${OpenCV_DIR}/../../../bin/opencv_world*.dll")
         list(LENGTH SNAPCOVE_OPENCV_RUNTIME_DLLS _snapCoveOpencvDllCount)
         if(_snapCoveOpencvDllCount GREATER 0)
             list(GET SNAPCOVE_OPENCV_RUNTIME_DLLS 0 _snapCoveOpencvFirstDll)
@@ -336,7 +371,7 @@ else()
 endif()
 
 if(WIN32)
-    set(CPACK_GENERATOR "NSIS;ZIP")
+    set(CPACK_GENERATOR "NSIS;ZIP;WIX")
     set(CPACK_PACKAGE_FILE_NAME
         "SnapCove-${PROJECT_VERSION}-Windows-${_snapCoveArch}")
     set(CPACK_NSIS_DISPLAY_NAME "SnapCove")
@@ -345,6 +380,9 @@ if(WIN32)
     set(CPACK_NSIS_MODIFY_PATH OFF)
     set(CPACK_NSIS_MENU_LINKS "bin/SnapCove.exe" "SnapCove")
     set(CPACK_NSIS_UNINSTALL_NAME "Uninstall SnapCove")
+    # MSI（WiX）：CI 安装 WiX Toolset 3.14 后由 cpack 生成，与 NSIS exe 并存。
+    set(CPACK_WIX_UPGRADE_GUID "6F2D9B1A-3C4E-4A7B-9E25-8D1C0F7A5B64")
+    set(CPACK_WIX_PROPERTY_ARPHELPLINK "https://github.com/snapcove/snapcove")
 elseif(APPLE)
     set(CPACK_GENERATOR "DragNDrop;TGZ")
     set(CPACK_PACKAGE_FILE_NAME

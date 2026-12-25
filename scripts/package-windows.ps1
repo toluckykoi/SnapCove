@@ -4,7 +4,7 @@
 # @Time        : 2026-11-30
 # @version     : powershell
 # @Update time : 2026-12-21
-# @Description : SnapCove Windows 打包脚本：生成 NSIS 安装包与 ZIP 绿色包
+# @Description : SnapCove Windows 打包脚本：生成 NSIS exe 安装包、MSI 安装包与 ZIP 绿色包
 
 $ErrorActionPreference = 'Stop'
 
@@ -14,7 +14,7 @@ if ($env:OS -ne 'Windows_NT') {
 
 function Show-Usage {
     @'
-SnapCove Windows 打包脚本（NSIS + ZIP）。
+SnapCove Windows 打包脚本（NSIS exe + MSI + ZIP）。
 
 用法：
   .\scripts\package-windows.ps1                       # 使用 build/ninja-release
@@ -78,10 +78,19 @@ if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
     Write-Host '      安装方式：winget install NSIS.NSIS'
 }
 
-Write-Host '==> 打包（NSIS + ZIP）'
+$generators = @('NSIS', 'ZIP')
+$wixAvailable = (Get-Command candle.exe -ErrorAction SilentlyContinue) -or ($env:WIX -and (Test-Path -LiteralPath (Join-Path $env:WIX 'candle.exe')))
+if ($wixAvailable) {
+    $generators += 'WIX'
+} else {
+    Write-Warning '未找到 WiX Toolset（candle.exe），跳过 MSI 安装包（NSIS/ZIP 不受影响）'
+    Write-Host '      安装方式：choco install wixtoolset -y（并设置 WIX 环境变量）'
+}
+
+Write-Host "==> 打包（$($generators -join ' + ')）"
 Push-Location -LiteralPath $buildDir
 try {
-    & $cpack -C Release
+    & $cpack -C Release -G ($generators -join ';')
     $packExitCode = $LASTEXITCODE
 } finally {
     Pop-Location

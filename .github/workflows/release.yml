@@ -46,10 +46,31 @@ defaults:
 
 jobs:
   linux:
-    name: Linux x86_64
-    runs-on: ubuntu-22.04
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+            qt_version: 6.5.3
+            qt_arch: gcc_64
+            appimage_arch: x86_64
+            pkg_arch: x86_64
+            deps_prefix: ''
+          # Qt 6.5.3 没有官方 linux_arm64 二进制（download.qt.io 的 linux_arm64 仓库从 6.6/6.7 起才有），
+          # arm64 使用 Qt 6.8.3 linux_gcc_arm64（find_package(Qt6 6.5.3) 接受更高版本）。
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+            qt_version: 6.8.3
+            qt_arch: linux_gcc_arm64
+            appimage_arch: aarch64
+            pkg_arch: aarch64
+            deps_prefix: third_party/linux-arm64
     env:
-      CMAKE_PREFIX_PATH: ${{ github.workspace }}/qt/6.5.3/gcc_64
+      CMAKE_PREFIX_PATH: ${{ github.workspace }}/qt/${{ matrix.qt_version }}/${{ matrix.qt_arch }}
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
@@ -58,7 +79,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake build-essential ninja-build pkg-config glslang-tools rpm \
+            cmake build-essential ninja-build pkg-config glslang-tools rpm file \
             libpulse-dev libatspi2.0-dev \
             libx11-dev libxext-dev libxrandr-dev libxfixes-dev libxi-dev libxtst-dev \
             libxcomposite-dev libxrender-dev libxinerama-dev \
@@ -68,115 +89,220 @@ jobs:
             libxcb-xfixes0 libxcb-shm0 libxcb-util1 libx11-xcb1 libgl1 libegl1 \
             libgl1-mesa-dev libglx-dev libopengl-dev
 
-      - name: 安装 Qt 6.5.3
+      - name: 安装 Qt ${{ matrix.qt_version }}（${{ matrix.qt_arch }}）
         run: |
           pip3 install aqtinstall
           export PATH="$HOME/.local/bin:$PATH"
-          aqt install-qt linux desktop 6.5.3 gcc_64 \
+          aqt install-qt linux desktop ${{ matrix.qt_version }} ${{ matrix.qt_arch }} \
             -O "${{ github.workspace }}/qt" \
             -m qtmultimedia qtimageformats
+
+      - name: 安装 appimagetool（${{ matrix.appimage_arch }}）
+        run: |
+          sudo curl -fL --retry 3 -o /usr/local/bin/appimagetool \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.appimage_arch }}.AppImage"
+          sudo chmod +x /usr/local/bin/appimagetool
 
       - name: 下载大体积资产（OCR 模型等）
         run: |
           bash scripts/download-big-assets.sh
 
-      - name: 构建并打包
+      - name: 编译本机架构依赖（arm64 FFmpeg / OpenCV）
+        if: ${{ matrix.deps_prefix != '' }}
+        env:
+          DEPS_PREFIX: ${{ github.workspace }}/${{ matrix.deps_prefix }}
+          JOBS: 4
         run: |
-          scripts/build-linux.sh --package --no-install-deps -j 4
+          bash scripts/build-linux-deps.sh "$DEPS_PREFIX"
 
-      - name: 收集产物
+      - name: 构建并打包（GPU 代码强制编入）
+        env:
+          EXTRA_CMAKE_ARGS: >-
+            -DSNAPCOVE_REQUIRE_GPU=ON
+            ${{ matrix.deps_prefix != '' && format('-DSNAPCOVE_THIRD_PARTY_DIR={0}/{1}', github.workspace, matrix.deps_prefix) || '' }}
+        run: |
+          set -o pipefail
+          read -r -a extra <<< "$EXTRA_CMAKE_ARGS"
+          scripts/build-linux.sh --package --no-install-deps -j 4 -- "${extra[@]}" 2>&1 | tee build-linux.log
+
+      - name: 验证 GPU 着色器已编入
+        run: |
+          if grep -E "Vulkan compute shaders disabled|Metal backend disabled" build-linux.log; then
+            echo "GPU 后端被禁用，拒绝 CPU-only 构建" >&2
+            exit 1
+          fi
+          gen="build/linux-release/third_party/rapidocrlite/generated"
+          for f in vulkan_binary_spv.hpp vulkan_depthwise_tail_spv.hpp vulkan_pointwise_tail_spv.hpp; do
+            test -s "$gen/$f" || { echo "缺少 GPU 着色器产物：$gen/$f" >&2; exit 1; }
+          done
+          ls -l "$gen"
+
+      - name: 收集产物并校验四种格式
         run: |
           mkdir -p dist
           cp build/linux-release/SnapCove-*-Linux-* dist/ || true
           ls -lh dist
+          for ext in tar.gz deb rpm AppImage; do
+            ls dist/SnapCove-*-Linux-${{ matrix.pkg_arch }}.$ext >/dev/null
+          done
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SnapCove-Linux-x86_64
+          name: SnapCove-Linux-${{ matrix.arch }}
           path: dist/
           if-no-files-found: error
 
   windows:
-    name: Windows x86_64
-    runs-on: windows-2022
+    name: Windows ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-2022
+            qt_arch: win64_msvc2019_64
+            qt_dir: msvc2019_64
+            ms_arch: x64
+            lib_arch: x64
+            pkg_arch: x86_64
+            vs_component: Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+            needs_arm64_deps: false
+          - arch: arm64
+            runner: windows-11-arm
+            qt_arch: win64_msvc2019_arm64
+            qt_dir: msvc2019_arm64
+            ms_arch: arm64
+            lib_arch: arm64
+            pkg_arch: aarch64
+            vs_component: Microsoft.VisualStudio.Component.VC.Tools.ARM64
+            needs_arm64_deps: true
     defaults:
       run:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
 
-      - name: 安装 NSIS
+      - name: 安装 NSIS（生成 exe 安装包）
         run: |
           if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
-            winget install --id NSIS.NSIS --silent --accept-package-agreements --accept-source-agreements
+            choco install nsis -y --no-progress --limit-output
           }
-          # 重新进入会话后把 makensis 加入 PATH
-          $nsis = Get-ChildItem "$env:LOCALAPPDATA\Programs\NSIS\makensis.exe" -ErrorAction SilentlyContinue
-          if ($nsis) { echo "$($nsis.DirectoryName)" >> $env:GITHUB_PATH }
-        shell: pwsh
+          $candidates = @(
+            "${env:ProgramFiles(x86)}\NSIS",
+            "${env:ProgramFiles}\NSIS",
+            "$env:LOCALAPPDATA\Programs\NSIS"
+          )
+          $nsis = $candidates | Where-Object { Test-Path (Join-Path $_ 'makensis.exe') } | Select-Object -First 1
+          if (-not $nsis) { throw '未找到 makensis.exe' }
+          echo $nsis >> $env:GITHUB_PATH
 
-      - name: 安装 Qt 6.5.3 (msvc2019_64)
+      - name: 安装 WiX Toolset 3.14（生成 msi 安装包）
+        run: |
+          choco install wixtoolset -y --no-progress --limit-output
+          $candidates = @(
+            "${env:ProgramFiles(x86)}\WiX Toolset v3.14\bin",
+            "${env:ProgramFiles(x86)}\WiX Toolset v3.11\bin",
+            "${env:ProgramFiles}\WiX Toolset v3.14\bin"
+          )
+          $wix = $candidates | Where-Object { Test-Path (Join-Path $_ 'candle.exe') } | Select-Object -First 1
+          if (-not $wix) { throw '未找到 WiX Toolset（candle.exe）' }
+          echo "WIX=$wix" >> $env:GITHUB_ENV
+          echo $wix >> $env:GITHUB_PATH
+
+      - name: 安装 Qt 6.5.3（${{ matrix.qt_arch }}）
         run: |
           pip install aqtinstall
-          aqt install-qt windows desktop 6.5.3 win64_msvc2019_64 `
+          aqt install-qt windows desktop 6.5.3 ${{ matrix.qt_arch }} `
             -O "${{ github.workspace }}\qt" `
             -m qtmultimedia qtimageformats
-          echo "QT_ROOT=${{ github.workspace }}\qt\6.5.3\msvc2019_64" >> $env:GITHUB_ENV
-        shell: pwsh
+          echo "QT_ROOT=${{ github.workspace }}\qt\6.5.3\${{ matrix.qt_dir }}" >> $env:GITHUB_ENV
 
       - name: 配置 Windows 环境变量
         run: |
-          # 使用 CI 自带的 VS2022 BuildTools 路径覆盖 env-windows.ps1 中的固定版本
+          # 使用 CI 自带的 VS 路径覆盖 env-windows.ps1 中的固定版本。
+          # Qt 6.5.3 需要 MSVC v143（14.3x/14.4x）；VS2026 自带 14.44 工具集，优先选用它。
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $install = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $install) { throw '未找到含 VC Tools 的 Visual Studio 安装' }
-          $msvc = Get-ChildItem "$install\VC\Tools\MSVC" -Directory | Sort-Object Name -Descending | Select-Object -First 1
-          if (-not $msvc) { throw "未找到 MSVC 工具集：$install\VC\Tools\MSVC" }
+          $install = & $vswhere -latest -products * -requires '${{ matrix.vs_component }}' -property installationPath
+          if (-not $install) { throw '未找到含所需 VC Tools 的 Visual Studio 安装' }
+          $libArch = '${{ matrix.lib_arch }}'
+          $msvcDirs = @(Get-ChildItem "$install\VC\Tools\MSVC" -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path (Join-Path $_.FullName "lib\$libArch") } |
+            Sort-Object Name -Descending)
+          if (-not $msvcDirs) { throw "未找到含 $libArch 库的 MSVC 工具集：$install\VC\Tools\MSVC" }
+          $msvc = $msvcDirs | Where-Object { $_.Name -match '^14\.(3[0-9]|4[0-4])\.' } | Select-Object -First 1
+          if (-not $msvc) {
+            throw "仅找到不受 Qt 6.5.3 支持的 MSVC 版本：$(($msvcDirs | ForEach-Object Name) -join ', ')（需要 v143 / <14.50）"
+          }
           $sdkRoot = "${env:ProgramFiles(x86)}\Windows Kits\10"
           $sdkVersions = Get-ChildItem -LiteralPath "$sdkRoot\Include" -Directory -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -match '^10\.0\.\d+\.0$' } | Sort-Object Name -Descending
           $sdkVersion = if ($sdkVersions) { $sdkVersions[0].Name } else { '10.0.22621.0' }
           $cmakeBin = "$install\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
           $ninjaBin = "$install\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja"
+          if (-not (Test-Path "$cmakeBin\cmake.exe")) { throw "找不到 VS 自带 CMake：$cmakeBin" }
+          if (-not (Test-Path "$ninjaBin\ninja.exe")) { throw "找不到 VS 自带 Ninja：$ninjaBin" }
           $lines = @(
             "`$env:SNAPCOVE_MSVC_ROOT = '$($msvc.FullName)'"
             "`$env:SNAPCOVE_SDK_ROOT = '$sdkRoot'"
             "`$env:SNAPCOVE_SDK_VERSION = '$sdkVersion'"
-            "`$env:SNAPCOVE_QT_ROOT = '${{ github.workspace }}\qt\6.5.3\msvc2019_64'"
+            "`$env:SNAPCOVE_QT_ROOT = '${{ github.workspace }}\qt\6.5.3\${{ matrix.qt_dir }}'"
             "`$env:SNAPCOVE_CMAKE_BIN = '$cmakeBin'"
             "`$env:SNAPCOVE_NINJA_BIN = '$ninjaBin'"
           )
           $lines | Out-File -FilePath "$env:RUNNER_TEMP\env-windows-ci.ps1" -Encoding utf8
-        shell: pwsh
+          Write-Host "选用 MSVC：$($msvc.FullName)（目标 ${{ matrix.arch }}）"
 
       - name: 下载大体积资产（OCR 模型等）
         run: |
           pwsh -NoProfile -File scripts\download-big-assets.ps1
-        shell: pwsh
 
-      - name: 构建并打包
+      - name: 编译 arm64 第三方依赖（FFmpeg / OpenCV）
+        if: ${{ matrix.needs_arm64_deps }}
         run: |
           . "$env:RUNNER_TEMP\env-windows-ci.ps1"
-          & scripts\build-windows.ps1 -Package -Jobs 4
-        shell: pwsh
+          & scripts\build-windows-arm64-deps.ps1 -Jobs 4
+          echo "SNAPCOVE_WINDOWS_DEPS_DIR=${{ github.workspace }}\third_party\windows-arm64" >> $env:GITHUB_ENV
 
-      - name: 收集产物
+      - name: 构建并打包（exe + msi + zip）
+        run: |
+          . "$env:RUNNER_TEMP\env-windows-ci.ps1"
+          & scripts\build-windows.ps1 -Package -Arch ${{ matrix.ms_arch }} -Jobs 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 验证 GPU 着色器已编入
+        run: |
+          $gen = 'build\ninja-release\third_party\rapidocrlite\generated'
+          foreach ($f in 'vulkan_binary_spv.hpp', 'vulkan_depthwise_tail_spv.hpp', 'vulkan_pointwise_tail_spv.hpp') {
+            $p = Join-Path $gen $f
+            if (-not (Test-Path -LiteralPath $p) -or (Get-Item -LiteralPath $p).Length -eq 0) {
+              throw "缺少 GPU 着色器产物：$p"
+            }
+          }
+          Get-ChildItem -LiteralPath $gen | Select-Object Name, Length
+
+      - name: 收集产物并校验三种格式
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Get-ChildItem build\ninja-release -Filter 'SnapCove-*-Windows-*' -File |
             Copy-Item -Destination dist
           Get-ChildItem dist | Select-Object Name, Length
-        shell: pwsh
+          foreach ($ext in 'exe', 'msi', 'zip') {
+            $hit = Get-ChildItem dist -Filter "SnapCove-*-Windows-${{ matrix.pkg_arch }}.$ext" -ErrorAction SilentlyContinue
+            if (-not $hit) { throw "缺少产物：SnapCove-*-Windows-${{ matrix.pkg_arch }}.$ext" }
+          }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SnapCove-Windows-x86_64
+          name: SnapCove-Windows-${{ matrix.arch }}
           path: dist/
           if-no-files-found: error
 
   macos:
     name: macOS ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -198,6 +324,12 @@ jobs:
             -O "${{ github.workspace }}/qt" \
             -m qtmultimedia qtimageformats
 
+      - name: 安装 GPU 着色器工具（glslang / spirv-cross）
+        run: |
+          brew install glslang spirv-cross
+          command -v glslangValidator
+          command -v spirv-cross
+
       - name: 安装 nasm（x86_64 切片需要）
         if: ${{ matrix.arch == 'x86_64' }}
         run: |
@@ -211,15 +343,33 @@ jobs:
         run: |
           scripts/build-macos-deps.sh --arch ${{ matrix.arch }} -j 4
 
-      - name: 构建并打包
+      - name: 构建并打包（GPU 代码强制编入）
         run: |
-          scripts/build-macos.sh --package --arch ${{ matrix.arch }} -j 4
+          set -o pipefail
+          scripts/build-macos.sh --package --arch ${{ matrix.arch }} -j 4 -- \
+            -DSNAPCOVE_REQUIRE_GPU=ON -DPPOCR_REQUIRE_METAL=ON 2>&1 | tee build-macos.log
 
-      - name: 收集产物
+      - name: 验证 Metal/Vulkan 着色器已编入
+        run: |
+          if grep -E "Vulkan compute shaders disabled|Metal backend disabled|disabled by PPOCR_ENABLE_VULKAN" build-macos.log; then
+            echo "GPU 后端被禁用，拒绝 CPU-only 构建" >&2
+            exit 1
+          fi
+          gen="build/macos-release-${{ matrix.arch }}/third_party/rapidocrlite/generated"
+          for f in vulkan_binary_spv.hpp metal_binary_msl.hpp metal_depthwise_tail_msl.hpp metal_pointwise_tail_msl.hpp; do
+            test -s "$gen/$f" || { echo "缺少 GPU 着色器产物：$gen/$f" >&2; exit 1; }
+          done
+          ls -l "$gen"
+
+      - name: 收集产物并校验 DMG / PKG
         run: |
           mkdir -p dist
           cp build/macos-release-${{ matrix.arch }}/SnapCove-*-macOS-* dist/ || true
           ls -lh dist
+          tag="${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}"
+          for ext in dmg pkg tar.gz; do
+            ls dist/SnapCove-*-macOS-"$tag".$ext >/dev/null
+          done
 
       - uses: actions/upload-artifact@v4
         with:
@@ -259,11 +409,11 @@ jobs:
           {
             echo "## 构建信息"
             echo ""
-            echo "- Linux x86_64：TGZ / DEB / RPM / AppImage"
-            echo "- Windows x86_64：NSIS 安装包 / ZIP 绿色版"
-            echo "- macOS：DMG / TGZ"
+            echo "- Linux：x86_64 / arm64；TGZ / DEB / RPM / AppImage"
+            echo "- Windows：x86_64 / arm64；NSIS exe / MSI / ZIP"
+            echo "- macOS：arm64 / x86_64；DMG / PKG / TGZ"
             echo ""
-            echo "> 由 GitHub Actions 自动构建。"
+            echo "> 由 GitHub Actions 自动构建；OCR 已编入 Vulkan/Metal GPU 后端。"
           } > RELEASE_NOTES.md
           echo "notes=$GITHUB_WORKSPACE/RELEASE_NOTES.md" >> "$GITHUB_OUTPUT"
 

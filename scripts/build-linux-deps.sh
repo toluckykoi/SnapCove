@@ -30,27 +30,35 @@ fetch() {
     fi
 }
 
-NASM_VERSION="${NASM_VERSION:-2.16.03}"
-NASM_PREFIX="${CACHE}/nasm-${NASM_VERSION}"
-if [[ ! -x "${NASM_PREFIX}/bin/nasm" ]] && ! command -v nasm >/dev/null 2>&1; then
-    fetch "https://www.nasm.us/pub/nasm/releasebuilds/${NASM_VERSION}/nasm-${NASM_VERSION}.tar.xz" \
-          "${CACHE}/nasm-${NASM_VERSION}.tar.xz"
-    rm -rf "${CACHE}/nasm-${NASM_VERSION}"
-    tar xJf "${CACHE}/nasm-${NASM_VERSION}.tar.xz" -C "${CACHE}"
-    (
-        cd "${CACHE}/nasm-${NASM_VERSION}"
-        ./configure --prefix="${NASM_PREFIX}"
-        make -j"${JOBS}"
-        make install
-    )
-fi
-if [[ -x "${NASM_PREFIX}/bin/nasm" ]]; then
-    export PATH="${NASM_PREFIX}/bin:${PATH}"
-fi
-command -v nasm >/dev/null 2>&1 || {
-    echo "错误：未找到 nasm，无法启用 x264/FFmpeg 汇编优化" >&2
-    exit 1
-}
+case "$(uname -m)" in
+    aarch64|arm64)
+        # arm64 使用 gas 汇编，x264/FFmpeg 不依赖 nasm；无需编译 nasm。
+        echo "==> 当前为 $(uname -m)，跳过 nasm（arm64 使用 gas 汇编）"
+        ;;
+    *)
+        NASM_VERSION="${NASM_VERSION:-2.16.03}"
+        NASM_PREFIX="${CACHE}/nasm-${NASM_VERSION}"
+        if [[ ! -x "${NASM_PREFIX}/bin/nasm" ]] && ! command -v nasm >/dev/null 2>&1; then
+            fetch "https://www.nasm.us/pub/nasm/releasebuilds/${NASM_VERSION}/nasm-${NASM_VERSION}.tar.xz" \
+                  "${CACHE}/nasm-${NASM_VERSION}.tar.xz"
+            rm -rf "${CACHE}/nasm-${NASM_VERSION}"
+            tar xJf "${CACHE}/nasm-${NASM_VERSION}.tar.xz" -C "${CACHE}"
+            (
+                cd "${CACHE}/nasm-${NASM_VERSION}"
+                ./configure --prefix="${NASM_PREFIX}"
+                make -j"${JOBS}"
+                make install
+            )
+        fi
+        if [[ -x "${NASM_PREFIX}/bin/nasm" ]]; then
+            export PATH="${NASM_PREFIX}/bin:${PATH}"
+        fi
+        command -v nasm >/dev/null 2>&1 || {
+            echo "错误：未找到 nasm，无法启用 x264/FFmpeg 汇编优化" >&2
+            exit 1
+        }
+        ;;
+esac
 
 X264_SRC="${CACHE}/x264-${X264_REF}"
 X264_PREFIX="${CACHE}/x264-prefix"

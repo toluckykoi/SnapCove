@@ -203,8 +203,8 @@ if(SNAPCOVE_WITH_OCR)
 
     if(SNAPCOVE_OCR_DIRECTML)
         set(_snapCoveOrtRuntimeDlls
-            "${SNAPCOVE_OCR_ORT_PACKAGE_DIR}/runtimes/win-x64/native/onnxruntime.dll"
-            "${SNAPCOVE_OCR_ORT_PACKAGE_DIR}/runtimes/win-x64/native/onnxruntime_providers_shared.dll")
+            "${SNAPCOVE_OCR_ORT_PACKAGE_DIR}/runtimes/${SNAPCOVE_OCR_ORT_RUNTIME_DIR}/native/onnxruntime.dll"
+            "${SNAPCOVE_OCR_ORT_PACKAGE_DIR}/runtimes/${SNAPCOVE_OCR_ORT_RUNTIME_DIR}/native/onnxruntime_providers_shared.dll")
         add_custom_command(TARGET SnapCove POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                     ${_snapCoveOrtRuntimeDlls}
