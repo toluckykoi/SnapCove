@@ -109,7 +109,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $ffmpegRoot 'include\libavcodec\avco
 
 $opencvVersion = if ($env:OPENCV_VERSION) { $env:OPENCV_VERSION } else { '4.14.0' }
 $opencvRoot = Join-Path $dest 'opencv'
-if (-not (Test-Path -LiteralPath (Join-Path $opencvRoot 'lib\cmake\opencv4\OpenCVConfig.cmake') -PathType Leaf)) {
+$opencvBuild = Join-Path $opencvRoot 'build'
+$opencvConfig = Join-Path $opencvBuild 'OpenCVConfig.cmake'
+if (-not (Test-Path -LiteralPath $opencvConfig -PathType Leaf)) {
     $cache = Join-Path $root 'build\deps-src'
     New-Item -ItemType Directory -Force -Path $cache | Out-Null
     $tarball = Join-Path $cache "opencv-$opencvVersion.tar.gz"
@@ -133,7 +135,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $opencvRoot 'lib\cmake\opencv4\OpenC
         '-B', $build
         '-G', 'Ninja'
         '-DCMAKE_BUILD_TYPE=Release'
-        "-DCMAKE_INSTALL_PREFIX=$opencvRoot"
+        "-DCMAKE_INSTALL_PREFIX=$opencvBuild"
         "-DCMAKE_C_COMPILER=$cl"
         "-DCMAKE_CXX_COMPILER=$cl"
         "-DCMAKE_MAKE_PROGRAM=$ninja"
