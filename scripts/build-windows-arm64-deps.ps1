@@ -23,7 +23,7 @@ SnapCove Windows arm64 第三方依赖脚本（FFmpeg / OpenCV）。
 
 说明：
   - FFmpeg：下载 BtbN FFmpeg-Builds 的 winarm64 gpl-shared 预编译包（含 include/lib/bin）。
-  - OpenCV：下载 4.14.0 源码，用当前 arm64 MSVC 工具链编译 core + imgproc（与 Linux 依赖脚本一致）。
+  - OpenCV：下载 4.14.0 源码，用当前 arm64 MSVC 工具链编译 world（仅含 core + imgproc，与 Linux 依赖脚本模块集一致）。
 '@ | Write-Host
 }
 
@@ -127,7 +127,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $opencvRoot 'lib\cmake\opencv4\OpenC
     $srcRoot = Get-ChildItem -LiteralPath $src -Directory | Select-Object -First 1
     if (-not $srcRoot) { throw 'OpenCV 源码目录为空' }
 
-    Write-Host "==> 编译 OpenCV $opencvVersion（arm64，core + imgproc）"
+    Write-Host "==> 编译 OpenCV $opencvVersion（arm64，world：core + imgproc）"
     $configure = @(
         '-S', $srcRoot.FullName
         '-B', $build
@@ -143,6 +143,10 @@ if (-not (Test-Path -LiteralPath (Join-Path $opencvRoot 'lib\cmake\opencv4\OpenC
         '-DBUILD_LIST=core,imgproc'
         '-DBUILD_SHARED_LIBS=ON'
         '-DBUILD_opencv_world=ON'
+        # OpenCV 4.14 的 world/CMakeLists.txt 在 BUILD_opencv_imgcodecs/highgui 仍为 ON 时会调用
+        # 未加载模块才定义的 ocv_*_configure_target()，BUILD_LIST 裁剪后必须显式关闭它们。
+        '-DBUILD_opencv_imgcodecs=OFF'
+        '-DBUILD_opencv_highgui=OFF'
         '-DBUILD_TESTS=OFF'
         '-DBUILD_PERF_TESTS=OFF'
         '-DBUILD_EXAMPLES=OFF'

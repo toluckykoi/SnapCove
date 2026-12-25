@@ -57,20 +57,28 @@ jobs:
             runner: ubuntu-22.04
             qt_version: 6.5.3
             qt_arch: gcc_64
+            qt_host: linux
+            qt_target_dir: gcc_64
             appimage_arch: x86_64
             pkg_arch: x86_64
             deps_prefix: ''
           # Qt 6.5.3 没有官方 linux_arm64 二进制（download.qt.io 的 linux_arm64 仓库从 6.6/6.7 起才有），
-          # arm64 使用 Qt 6.8.3 linux_gcc_arm64（find_package(Qt6 6.5.3) 接受更高版本）。
+          # arm64 使用 Qt 6.7.3 linux_gcc_arm64（find_package(Qt6 6.5.3) 接受更高版本）。
+          # 注意：官方 arm64 二进制在独立的 linux_arm64 仓库，aqt 主机参数必须为 linux_arm64，
+          # 否则会去查 x64 的 linux 仓库并报 qt_base/qtimageformats/qtmultimedia not found；
+          # 安装目录名为 gcc_arm64（不是 linux_gcc_arm64）。6.7.3 arm64 基于 Debian 11 构建，
+          # 可在 ubuntu-22.04-arm 上运行；6.8.x arm64 基于 Ubuntu 24.04，glibc 要求更高。
           - arch: arm64
             runner: ubuntu-22.04-arm
-            qt_version: 6.8.3
+            qt_version: 6.7.3
             qt_arch: linux_gcc_arm64
+            qt_host: linux_arm64
+            qt_target_dir: gcc_arm64
             appimage_arch: aarch64
             pkg_arch: aarch64
             deps_prefix: third_party/linux-arm64
     env:
-      CMAKE_PREFIX_PATH: ${{ github.workspace }}/qt/${{ matrix.qt_version }}/${{ matrix.qt_arch }}
+      CMAKE_PREFIX_PATH: ${{ github.workspace }}/qt/${{ matrix.qt_version }}/${{ matrix.qt_target_dir }}
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
@@ -93,9 +101,11 @@ jobs:
         run: |
           pip3 install aqtinstall
           export PATH="$HOME/.local/bin:$PATH"
-          aqt install-qt linux desktop ${{ matrix.qt_version }} ${{ matrix.qt_arch }} \
+          aqt install-qt ${{ matrix.qt_host }} desktop ${{ matrix.qt_version }} ${{ matrix.qt_arch }} \
             -O "${{ github.workspace }}/qt" \
             -m qtmultimedia qtimageformats
+          test -f "${{ github.workspace }}/qt/${{ matrix.qt_version }}/${{ matrix.qt_target_dir }}/lib/cmake/Qt6/Qt6Config.cmake"
+          ls -d "${{ github.workspace }}/qt/${{ matrix.qt_version }}/${{ matrix.qt_target_dir }}/lib/cmake/Qt6"
 
       - name: 安装 appimagetool（${{ matrix.appimage_arch }}）
         run: |
@@ -115,7 +125,7 @@ jobs:
         run: |
           bash scripts/build-linux-deps.sh "$DEPS_PREFIX"
 
-      - name: 构建并打包（GPU 代码强制编入）
+      - name: 全量构建并打包
         env:
           EXTRA_CMAKE_ARGS: >-
             -DSNAPCOVE_REQUIRE_GPU=ON
@@ -125,7 +135,7 @@ jobs:
           read -r -a extra <<< "$EXTRA_CMAKE_ARGS"
           scripts/build-linux.sh --package --no-install-deps -j 4 -- "${extra[@]}" 2>&1 | tee build-linux.log
 
-      - name: 验证 GPU 着色器已编入
+      - name: 产物完整性校验
         run: |
           if grep -E "Vulkan compute shaders disabled|Metal backend disabled" build-linux.log; then
             echo "GPU 后端被禁用，拒绝 CPU-only 构建" >&2
@@ -136,6 +146,16 @@ jobs:
             test -s "$gen/$f" || { echo "缺少 GPU 着色器产物：$gen/$f" >&2; exit 1; }
           done
           ls -l "$gen"
+          # 产物完整性：dist 已收集则校验 dist，否则校验构建输出目录里待收集的四种安装包
+          pkg_dir=dist
+          if [ ! -d "$pkg_dir" ] || ! compgen -G "$pkg_dir/SnapCove-*-Linux-${{ matrix.pkg_arch }}.*" >/dev/null; then
+            pkg_dir=build/linux-release
+          fi
+          ls -lh "$pkg_dir"
+          for ext in tar.gz deb rpm AppImage; do
+            compgen -G "$pkg_dir/SnapCove-*-Linux-${{ matrix.pkg_arch }}.$ext" >/dev/null \
+              || { echo "缺少产物：$pkg_dir/SnapCove-*-Linux-${{ matrix.pkg_arch }}.$ext" >&2; exit 1; }
+          done
 
       - name: 收集产物并校验四种格式
         run: |
@@ -343,13 +363,13 @@ jobs:
         run: |
           scripts/build-macos-deps.sh --arch ${{ matrix.arch }} -j 4
 
-      - name: 构建并打包（GPU 代码强制编入）
+      - name: 全量构建并打包
         run: |
           set -o pipefail
           scripts/build-macos.sh --package --arch ${{ matrix.arch }} -j 4 -- \
             -DSNAPCOVE_REQUIRE_GPU=ON -DPPOCR_REQUIRE_METAL=ON 2>&1 | tee build-macos.log
 
-      - name: 验证 Metal/Vulkan 着色器已编入
+      - name: 产物完整性校验
         run: |
           if grep -E "Vulkan compute shaders disabled|Metal backend disabled|disabled by PPOCR_ENABLE_VULKAN" build-macos.log; then
             echo "GPU 后端被禁用，拒绝 CPU-only 构建" >&2
@@ -360,6 +380,17 @@ jobs:
             test -s "$gen/$f" || { echo "缺少 GPU 着色器产物：$gen/$f" >&2; exit 1; }
           done
           ls -l "$gen"
+          # 产物完整性：dist 已收集则校验 dist，否则校验构建输出目录里待收集的 DMG / PKG
+          tag="${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}"
+          pkg_dir="build/macos-release-${{ matrix.arch }}"
+          if [ -d dist ] && compgen -G "dist/SnapCove-*-macOS-*.dmg" >/dev/null; then
+            pkg_dir=dist
+          fi
+          ls -lh "$pkg_dir"
+          for ext in dmg pkg; do
+            compgen -G "$pkg_dir/SnapCove-*-macOS-$tag.$ext" >/dev/null \
+              || { echo "缺少产物：$pkg_dir/SnapCove-*-macOS-$tag.$ext" >&2; exit 1; }
+          done
 
       - name: 收集产物并校验 DMG / PKG
         run: |
