@@ -49,7 +49,7 @@ jobs:
     name: Linux x86_64
     runs-on: ubuntu-22.04
     env:
-      CMAKE_PREFIX_PATH: ${{ github.workspace }}/qt
+      CMAKE_PREFIX_PATH: ${{ github.workspace }}/qt/6.5.3/gcc_64
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
@@ -69,9 +69,9 @@ jobs:
 
       - name: 安装 Qt 6.5.3
         run: |
-          wget -q https://github.com/miurahr/aqtinstall/releases/latest/download/aqt_x86_64_linux_installer.zip
-          unzip -q aqt_x86_64_linux_installer.zip
-          ./aqt_x86_64_linux_installer install-qt linux desktop 6.5.3 linux_gcc_64 \
+          pip3 install aqtinstall
+          export PATH="$HOME/.local/bin:$PATH"
+          aqt install-qt linux desktop 6.5.3 linux_gcc_64 \
             -O "${{ github.workspace }}/qt" \
             -m qtmultimedia qtimageformats
 
@@ -124,60 +124,29 @@ jobs:
           # 使用 CI 自带的 VS2022 BuildTools 路径覆盖 env-windows.ps1 中的固定版本
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $install = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $install) { throw '未找到含 VC Tools 的 Visual Studio 安装' }
           $msvc = Get-ChildItem "$install\VC\Tools\MSVC" -Directory | Sort-Object Name -Descending | Select-Object -First 1
-          $sdkRoot = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10" -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq '10.0.26100.0' } | Select-Object -First 1
-          $sdkVersion = if ($sdkRoot) { $sdkRoot.Name } else { '10.0.22621.0' }
+          if (-not $msvc) { throw "未找到 MSVC 工具集：$install\VC\Tools\MSVC" }
+          $sdkRoot = "${env:ProgramFiles(x86)}\Windows Kits\10"
+          $sdkVersions = Get-ChildItem -LiteralPath "$sdkRoot\Include" -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^10\.0\.\d+\.0$' } | Sort-Object Name -Descending
+          $sdkVersion = if ($sdkVersions) { $sdkVersions[0].Name } else { '10.0.22621.0' }
           $cmakeBin = "$install\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
           $ninjaBin = "$install\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja"
-          @"
-          `$msvcRoot = '$($msvc.FullName)'
-          `$sdkRoot = '${env:ProgramFiles(x86)}\Windows Kits\10'
-          `$sdkVersion = '$sdkVersion'
-          `$qtRoot = '${{ github.workspace }}\qt\6.5.3\msvc2019_64'
-          `$cmakeBin = '$cmakeBin'
-          `$ninjaBin = '$ninjaBin'
-          "# | Out-File -FilePath "$env:RUNNER_TEMP\env-windows-ci.ps1" -Encoding utf8
+          $lines = @(
+            "`$env:SNAPCOVE_MSVC_ROOT = '$($msvc.FullName)'"
+            "`$env:SNAPCOVE_SDK_ROOT = '$sdkRoot'"
+            "`$env:SNAPCOVE_SDK_VERSION = '$sdkVersion'"
+            "`$env:SNAPCOVE_QT_ROOT = '${{ github.workspace }}\qt\6.5.3\msvc2019_64'"
+            "`$env:SNAPCOVE_CMAKE_BIN = '$cmakeBin'"
+            "`$env:SNAPCOVE_NINJA_BIN = '$ninjaBin'"
+          )
+          $lines | Out-File -FilePath "$env:RUNNER_TEMP\env-windows-ci.ps1" -Encoding utf8
         shell: pwsh
 
       - name: 构建并打包
         run: |
-          # 让 env-windows.ps1 的可变部分读取 CI 生成的环境（不改动仓库脚本）
-          (Get-Content scripts\env-windows.ps1 -Raw) -replace '\$msvcRoot = .*','. $env:RUNNER_TEMP\env-windows-ci.ps1' | Out-Null
-          # 直接复用 build-windows.ps1：它引用固定路径，这里改为先运行生成的 env
-          $env:MSVC_VER = $null
-          . $env:RUNNER_TEMP\env-windows-ci.ps1
-          $env:COMSPEC = 'C:\Windows\SysWOW64\cmd.exe'
-          # 用 CI 探测到的路径生成同款环境变量
-          $env:MSVC_ROOT = $msvcRoot
-          $env:SDK_ROOT = $sdkRoot
-          $env:SDK_VER = $sdkVersion
-          $env:QT_ROOT = $qtRoot
-          $env:CMAKE_BIN = $cmakeBin
-          $env:NINJA_BIN = $ninjaBin
-          $env:VCToolsInstallDir = "$msvcRoot\"
-          $env:WindowsSdkDir = "$sdkRoot\"
-          $env:WindowsSDKVersion = "$sdkVersion\"
-          $env:INCLUDE = @(
-            (Join-Path $msvcRoot 'include')
-            (Join-Path $sdkRoot "Include\$sdkVersion\ucrt")
-            (Join-Path $sdkRoot "Include\$sdkVersion\shared")
-            (Join-Path $sdkRoot "Include\$sdkVersion\um")
-            (Join-Path $sdkRoot "Include\$sdkVersion\winrt")
-            (Join-Path $sdkRoot "Include\$sdkVersion\cppwinrt")
-          ) -join ';'
-          $env:LIB = @(
-            (Join-Path $msvcRoot 'lib\x64')
-            (Join-Path $sdkRoot "Lib\$sdkVersion\ucrt\x64")
-            (Join-Path $sdkRoot "Lib\$sdkVersion\um\x64")
-          ) -join ';'
-          $env:PATH = (@(
-            (Join-Path $msvcRoot 'bin\Hostx64\x64')
-            (Join-Path $sdkRoot "bin\$sdkVersion\x64")
-            (Join-Path $qtRoot 'bin')
-            $cmakeBin
-            $ninjaBin
-          ) + @($env:PATH -split ';' | Where-Object { $_ })) -join ';'
-          # 项目路径为纯 ASCII（github.workspace），跳过 subst 分支
+          . "$env:RUNNER_TEMP\env-windows-ci.ps1"
           & scripts\build-windows.ps1 -Package -Jobs 4
         shell: pwsh
 
@@ -200,7 +169,7 @@ jobs:
     runs-on: macos-14
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_macos == 'true') }}
     env:
-      CMAKE_PREFIX_PATH: ${{ github.workspace }}/qt
+      CMAKE_PREFIX_PATH: ${{ github.workspace }}/qt/6.5.3/macos
     steps:
       - uses: actions/checkout@v4
 
