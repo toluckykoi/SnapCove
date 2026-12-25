@@ -73,7 +73,7 @@ jobs:
           unzip -q aqt_x86_64_linux_installer.zip
           ./aqt_x86_64_linux_installer install-qt linux desktop 6.5.3 linux_gcc_64 \
             -O "${{ github.workspace }}/qt" \
-            -m qtmultimedia qtsvg qtimageformats qttranslations
+            -m qtmultimedia qtimageformats
 
       - name: 构建并打包
         run: |
@@ -115,7 +115,7 @@ jobs:
           pip install aqtinstall
           aqt install-qt windows desktop 6.5.3 win64_msvc2019_64 `
             -O "${{ github.workspace }}\qt" `
-            -m qtmultimedia qtsvg qtimageformats qttranslations
+            -m qtmultimedia qtimageformats
           echo "QT_ROOT=${{ github.workspace }}\qt\6.5.3\msvc2019_64" >> $env:GITHUB_ENV
         shell: pwsh
 
@@ -209,7 +209,7 @@ jobs:
           pip3 install aqtinstall
           aqt install-qt mac desktop 6.5.3 macos \
             -O "${{ github.workspace }}/qt" \
-            -m qtmultimedia qtsvg qtimageformats qttranslations
+            -m qtmultimedia qtimageformats
 
       - name: 编译内置依赖（FFmpeg / OpenCV）
         run: |
