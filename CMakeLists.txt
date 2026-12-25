@@ -42,24 +42,74 @@ if(SNAPCOVE_BUILD_TESTS)
     find_package(Qt6 6.5.3 REQUIRED COMPONENTS Test)
 endif()
 
-if(APPLE AND TARGET WrapOpenGL::WrapOpenGL)
-    set(_snapCoveAglFramework
-        "${CMAKE_OSX_SYSROOT}/System/Library/Frameworks/AGL.framework")
-    if(NOT EXISTS "${_snapCoveAglFramework}")
-        get_target_property(_snapCoveWrapOpenGLLibs
-            WrapOpenGL::WrapOpenGL INTERFACE_LINK_LIBRARIES)
-        if(_snapCoveWrapOpenGLLibs)
-            set(_snapCoveWrapOpenGLLibsFiltered)
-            foreach(_snapCoveLib IN LISTS _snapCoveWrapOpenGLLibs)
-                if(_snapCoveLib STREQUAL "-framework AGL"
-                        OR _snapCoveLib MATCHES "/AGL\\.framework$")
-                    continue()
-                endif()
-                list(APPEND _snapCoveWrapOpenGLLibsFiltered "${_snapCoveLib}")
-            endforeach()
-            set_target_properties(WrapOpenGL::WrapOpenGL PROPERTIES
-                INTERFACE_LINK_LIBRARIES "${_snapCoveWrapOpenGLLibsFiltered}")
+# macOS 26 SDK 已移除 AGL.framework，但 Qt6::Gui 等目标的
+# INTERFACE_LINK_LIBRARIES 仍带有 -framework AGL，导致链接失败。
+# 仅在 SDK 确实没有 AGL.framework 时剔除该依赖。
+function(_snapCoveStripAglFramework _snapCoveTarget)
+    if(NOT TARGET "${_snapCoveTarget}")
+        return()
+    endif()
+    # 别名目标不能直接设置属性，解析到真实目标
+    get_target_property(_snapCoveAliased "${_snapCoveTarget}" ALIASED_TARGET)
+    set(_snapCoveRealTarget "${_snapCoveTarget}")
+    if(_snapCoveAliased)
+        set(_snapCoveRealTarget "${_snapCoveAliased}")
+    endif()
+    get_target_property(_snapCoveLibs "${_snapCoveRealTarget}"
+        INTERFACE_LINK_LIBRARIES)
+    if(NOT _snapCoveLibs)
+        return()
+    endif()
+    set(_snapCoveLibsFiltered)
+    set(_snapCoveLibsChanged FALSE)
+    foreach(_snapCoveLib IN LISTS _snapCoveLibs)
+        if(_snapCoveLib STREQUAL "-framework AGL"
+                OR _snapCoveLib MATCHES "/AGL\\.framework$")
+            set(_snapCoveLibsChanged TRUE)
+            continue()
         endif()
+        list(APPEND _snapCoveLibsFiltered "${_snapCoveLib}")
+    endforeach()
+    if(_snapCoveLibsChanged)
+        set_target_properties("${_snapCoveRealTarget}" PROPERTIES
+            INTERFACE_LINK_LIBRARIES "${_snapCoveLibsFiltered}")
+    endif()
+endfunction()
+
+if(APPLE)
+    set(_snapCoveSdkRoot "${CMAKE_OSX_SYSROOT}")
+    if(NOT _snapCoveSdkRoot)
+        execute_process(
+            COMMAND xcrun --sdk macosx --show-sdk-path
+            OUTPUT_VARIABLE _snapCoveSdkRoot
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+            RESULT_VARIABLE _snapCoveXcrunResult)
+        if(NOT _snapCoveXcrunResult STREQUAL "0")
+            set(_snapCoveSdkRoot "")
+        endif()
+    elseif(NOT IS_DIRECTORY "${_snapCoveSdkRoot}")
+        # CMAKE_OSX_SYSROOT 可能是 SDK 名称（如 macosx），按名称解析实际路径
+        execute_process(
+            COMMAND xcrun --sdk "${_snapCoveSdkRoot}" --show-sdk-path
+            OUTPUT_VARIABLE _snapCoveSdkRoot
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+            RESULT_VARIABLE _snapCoveXcrunResult)
+        if(NOT _snapCoveXcrunResult STREQUAL "0")
+            set(_snapCoveSdkRoot "")
+        endif()
+    endif()
+    set(_snapCoveAglFramework
+        "${_snapCoveSdkRoot}/System/Library/Frameworks/AGL.framework")
+    if(_snapCoveSdkRoot AND NOT EXISTS "${_snapCoveAglFramework}")
+        foreach(_snapCoveAglTarget
+                WrapOpenGL::WrapOpenGL
+                Qt6::Gui
+                Qt6::OpenGL
+                Qt6::OpenGLWidgets)
+            _snapCoveStripAglFramework("${_snapCoveAglTarget}")
+        endforeach()
     endif()
 endif()
 
