@@ -203,6 +203,9 @@ if ($targetArch -eq 'arm64') {
     # 声明目标处理器，供 CPack 产物命名（aarch64）与依赖运行时目录选择使用。
     $configureArgs += '-DCMAKE_SYSTEM_PROCESSOR=ARM64'
 }
+if ($env:SNAPCOVE_QT_HOST_PATH) {
+    $configureArgs += "-DQT_HOST_PATH=$($env:SNAPCOVE_QT_HOST_PATH)"
+}
 if ($env:SNAPCOVE_WINDOWS_DEPS_DIR) {
     $configureArgs += "-DSNAPCOVE_THIRD_PARTY_DIR=$($env:SNAPCOVE_WINDOWS_DEPS_DIR)"
 }
