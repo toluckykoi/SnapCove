@@ -27,7 +27,12 @@ const Kern* SelectKern() {
   return KernScalar();
 #elif defined(__aarch64__) || defined(_M_ARM64)
   if (force == "scalar") return KernScalar();
+#if defined(_MSC_VER)
+  // MSVC ARM64 has no x86 intrinsics and does not build kern_neon.cpp: use the scalar kernels.
+  return KernScalar();
+#else
   return KernNeon();
+#endif
 #else
   return KernScalar();
 #endif

@@ -357,7 +357,7 @@ if(NOT MSVC AND PPOCR_CPU MATCHES "x86_64|amd64|x64")
       "-mavx2;-mfma;-mno-avx512f;-mno-avx512bw;-mno-avx512vl;-mno-avx512dq;-ffp-contract=off")
   set_source_files_properties(src/indra/kern_avx512.cpp PROPERTIES COMPILE_OPTIONS
       "-mavx512f;-mavx512dq;-mavx512bw;-mavx512vl;-mfma;-ffp-contract=off")
-elseif(PPOCR_CPU MATCHES "aarch64|arm64")
+elseif(PPOCR_CPU MATCHES "aarch64|arm64" AND NOT MSVC)
   target_sources(ppocr_objects PRIVATE src/indra/kern_neon.cpp)
 if(APPLE)
   target_compile_definitions(ppocr_objects PRIVATE PPOCR_INDRA_ACCELERATE)

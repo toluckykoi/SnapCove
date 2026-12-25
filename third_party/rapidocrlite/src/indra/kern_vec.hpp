@@ -3,7 +3,7 @@
 //
 // Non-x86 GCC/Clang builds (NEON, LoongArch, ...) use the native vector extensions (vector_size);
 // x86 builds (and MSVC, which has no vector extensions) get small wrapper structs over SSE2 / AVX2 / AVX-512F intrinsics with the same
-// lane-wise IEEE semantics (VW = 1 falls back to a plain scalar lane):
+// lane-wise IEEE semantics. MSVC on ARM64 has no x86 intrinsics available, so it keeps only the scalar Tr<1> lane (VW = 1):
 //   +, -, *, / (vector or broadcast scalar), unary -, ordered compares -> mask,
 //   select, float<->int32 truncating conversion, int32 shifts / and / or.
 // Multiply-adds are written explicitly as KV_FMA(a, b, c): the intrinsic path issues the fused
@@ -35,8 +35,11 @@ template <int N> struct T {
 #define KV_SFMA(a, b, c) ((a) * (b) + (c))
 }  // namespace kv
 #else
-#include <immintrin.h>
 #include <cmath>
+// MSVC's <immintrin.h> exists only for x86/x64 targets; MSVC ARM64 must not include it.
+#if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
+#include <immintrin.h>
+#endif
 namespace kv {
 template <int N> struct F;
 template <int N> struct I;
@@ -44,6 +47,7 @@ template <int N> struct M;
 
 // ---------------------------------------------------------------- traits per width
 template <int N> struct Tr;
+#if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
 template <> struct Tr<4> {
   typedef __m128 f; typedef __m128i i;
   static f zero() { return _mm_setzero_ps(); }
@@ -129,6 +133,40 @@ template <> struct Tr<16> {
   static i ior(i a, i b) { return _mm512_or_si512(a, b); }
   static i ishl(i a, int n) { return _mm512_slli_epi32(a, n); }
   static i ishr(i a, int n) { return _mm512_srai_epi32(a, n); }
+};
+#endif
+#elif defined(_MSC_VER) && !defined(__clang__)
+// MSVC on non-x86 (ARM64) has neither <immintrin.h> nor GNU vector extensions. The scalar
+// TU (VW = 1) still instantiates kv::T<4> for gemm_n4 in kern_impl.inc, so provide a
+// portable 4-lane float/int32 struct with lane-wise scalar arithmetic and the same IEEE
+// semantics as Tr<1> (no FMA).
+struct Vec4f { float v[4]; };
+struct Vec4i { int32_t v[4]; };
+template <> struct Tr<4> {
+  typedef Vec4f f; typedef Vec4i i;
+  static float bits(bool t) { uint32_t u = t ? 0xffffffffu : 0u; float r; std::memcpy(&r, &u, 4); return r; }
+  static uint32_t ubits(float x) { uint32_t r; std::memcpy(&r, &x, 4); return r; }
+  static f zero() { f r = {{0.f, 0.f, 0.f, 0.f}}; return r; }
+  static f set1(float s) { f r = {{s, s, s, s}}; return r; }
+  static f add(f a, f b) { f r; for (int j = 0; j < 4; ++j) r.v[j] = a.v[j] + b.v[j]; return r; }
+  static f sub(f a, f b) { f r; for (int j = 0; j < 4; ++j) r.v[j] = a.v[j] - b.v[j]; return r; }
+  static f mul(f a, f b) { f r; for (int j = 0; j < 4; ++j) r.v[j] = a.v[j] * b.v[j]; return r; }
+  static f div(f a, f b) { f r; for (int j = 0; j < 4; ++j) r.v[j] = a.v[j] / b.v[j]; return r; }
+  static f fma(f a, f b, f c) { f r; for (int j = 0; j < 4; ++j) r.v[j] = a.v[j] * b.v[j] + c.v[j]; return r; }
+  static f gt(f a, f b) { f r; for (int j = 0; j < 4; ++j) r.v[j] = bits(a.v[j] > b.v[j]); return r; }
+  static f lt(f a, f b) { f r; for (int j = 0; j < 4; ++j) r.v[j] = bits(a.v[j] < b.v[j]); return r; }
+  static f sel(f m, f a, f b) { f r; for (int j = 0; j < 4; ++j) r.v[j] = ubits(m.v[j]) ? a.v[j] : b.v[j]; return r; }
+  static f band(f a, f b) { f r; for (int j = 0; j < 4; ++j) { uint32_t u = ubits(a.v[j]) & ubits(b.v[j]); std::memcpy(&r.v[j], &u, 4); } return r; }
+  static f neg(f a) { f r; for (int j = 0; j < 4; ++j) r.v[j] = -a.v[j]; return r; }
+  static i cvti(f a) { i r; for (int j = 0; j < 4; ++j) r.v[j] = (int32_t)a.v[j]; return r; }
+  static f cvtf(i a) { f r; for (int j = 0; j < 4; ++j) r.v[j] = (float)a.v[j]; return r; }
+  static i iset1(int s) { i r = {{s, s, s, s}}; return r; }
+  static i iadd(i a, i b) { i r; for (int j = 0; j < 4; ++j) r.v[j] = (int32_t)((uint32_t)a.v[j] + (uint32_t)b.v[j]); return r; }
+  static i isub(i a, i b) { i r; for (int j = 0; j < 4; ++j) r.v[j] = (int32_t)((uint32_t)a.v[j] - (uint32_t)b.v[j]); return r; }
+  static i iand(i a, i b) { i r; for (int j = 0; j < 4; ++j) r.v[j] = a.v[j] & b.v[j]; return r; }
+  static i ior(i a, i b) { i r; for (int j = 0; j < 4; ++j) r.v[j] = a.v[j] | b.v[j]; return r; }
+  static i ishl(i a, int n) { i r; for (int j = 0; j < 4; ++j) r.v[j] = (int32_t)((uint32_t)a.v[j] << n); return r; }
+  static i ishr(i a, int n) { i r; for (int j = 0; j < 4; ++j) r.v[j] = a.v[j] >> n; return r; }
 };
 #endif
 // scalar lane (VW = 1): masks are all-ones / zero bit patterns stored in a float

@@ -26,7 +26,9 @@
 #include <stdexcept>
 #include <sys/stat.h>
 #if defined(_MSC_VER)
+#if defined(_M_X64) || defined(_M_IX86)
 #include <immintrin.h>
+#endif
 #include <intrin.h>
 #endif
 #if defined(_WIN32) && !defined(S_ISDIR)
