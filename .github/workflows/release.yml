@@ -65,7 +65,8 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev \
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
             libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-sync1 libxcb-randr0 \
-            libxcb-xfixes0 libxcb-shm0 libxcb-util1 libx11-xcb1 libgl1 libegl1
+            libxcb-xfixes0 libxcb-shm0 libxcb-util1 libx11-xcb1 libgl1 libegl1 \
+            libgl1-mesa-dev libglx-dev libopengl-dev
 
       - name: 安装 Qt 6.5.3
         run: |
@@ -174,8 +175,14 @@ jobs:
           if-no-files-found: error
 
   macos:
-    name: macOS ${{ inputs.macos_arch || 'universal' }}
-    runs-on: macos-14
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # 注意：jobs.<job_id>.if 不允许引用 matrix 上下文（actionlint 报错），
+        # 因此 macos_arch 过滤放在矩阵展开处：arm64/x86_64 只生成对应条目，universal 生成两条。
+        include: ${{ (inputs.macos_arch == 'arm64') && fromJSON('[{"arch":"arm64","runner":"macos-26"}]') || (inputs.macos_arch == 'x86_64') && fromJSON('[{"arch":"x86_64","runner":"macos-26-intel"}]') || fromJSON('[{"arch":"arm64","runner":"macos-26"},{"arch":"x86_64","runner":"macos-26-intel"}]') }}
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_macos == 'true') }}
     env:
       CMAKE_PREFIX_PATH: ${{ github.workspace }}/qt/6.5.3/macos
@@ -185,9 +192,14 @@ jobs:
       - name: 安装 Qt 6.5.3
         run: |
           pip3 install aqtinstall
-          aqt install-qt mac desktop 6.5.3 macos \
+          aqt install-qt mac desktop 6.5.3 clang_64 \
             -O "${{ github.workspace }}/qt" \
             -m qtmultimedia qtimageformats
+
+      - name: 安装 nasm（x86_64 切片需要）
+        if: ${{ matrix.arch == 'x86_64' }}
+        run: |
+          brew install nasm
 
       - name: 下载大体积资产（OCR 模型等）
         run: |
@@ -195,21 +207,21 @@ jobs:
 
       - name: 编译内置依赖（FFmpeg / OpenCV）
         run: |
-          scripts/build-macos-deps.sh --arch ${{ inputs.macos_arch || 'universal' }} -j 4
+          scripts/build-macos-deps.sh --arch ${{ matrix.arch }} -j 4
 
       - name: 构建并打包
         run: |
-          scripts/build-macos.sh --package --arch ${{ inputs.macos_arch || 'universal' }} -j 4
+          scripts/build-macos.sh --package --arch ${{ matrix.arch }} -j 4
 
       - name: 收集产物
         run: |
           mkdir -p dist
-          cp build/macos-release-${{ inputs.macos_arch || 'universal' }}/SnapCove-*-macOS-* dist/ || true
+          cp build/macos-release-${{ matrix.arch }}/SnapCove-*-macOS-* dist/ || true
           ls -lh dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SnapCove-macOS-${{ inputs.macos_arch || 'universal' }}
+          name: SnapCove-macOS-${{ matrix.arch }}
           path: dist/
           if-no-files-found: error
 
