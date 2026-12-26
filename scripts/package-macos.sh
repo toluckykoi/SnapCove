@@ -104,7 +104,14 @@ fi
 echo "==> 生成 DMG / TGZ / PKG"
 cpack --config "$BUILD_DIR/CPackConfig.cmake" -C Release -G "DragNDrop;TGZ" -B "$BUILD_DIR"
 
-DMG_PATH="$(ls -1 "$BUILD_DIR"/SnapCove-"$VERSION"-macOS-"$ARCH_TAG".dmg 2>/dev/null || true)"
+DMG_PATH="$BUILD_DIR/SnapCove-$VERSION-macOS-$ARCH_TAG.dmg"
+if [[ ! -f "$DMG_PATH" ]]; then
+    echo "错误：未生成 DMG：$DMG_PATH" >&2
+    exit 1
+fi
+
+SIGNED_APP_DIR="$BUILD_DIR/signed"
+SIGNED_APP_PATH=""
 
 sign_bundle() {
     local bundle="$1"
@@ -138,7 +145,10 @@ sign_bundle() {
 
 resign_dmg() {
     local dmg="$1"
-    [[ -f "$dmg" ]] || { echo "警告：找不到 ${dmg}，跳过签名" >&2; return 0; }
+    if [[ ! -f "$dmg" ]]; then
+        echo "错误：找不到 DMG：$dmg" >&2
+        exit 1
+    fi
     local work
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' RETURN
@@ -149,31 +159,36 @@ resign_dmg() {
     hdiutil attach "$dmg" -mountpoint "$mount" -nobrowse -quiet
     local app
     app="$(find "$mount" -maxdepth 1 -name "*.app" -print -quit)"
+    local app_name
     if [[ -z "$app" ]]; then
         hdiutil detach "$mount" -quiet || true
-        echo "警告：DMG 内没有 .app，跳过签名" >&2
-        return 0
+        rm -rf "$work"
+        echo "错误：DMG 内没有 .app：$dmg" >&2
+        exit 1
     fi
-    cp -R "$app" "$work/"
-    SIGNED_APP_PATH="$work/$app_name"
-    local app_name
     app_name="$(basename "$app")"
+
+    # 已签名 .app 必须保留在临时目录之外：resign_dmg 返回时 RETURN trap 会清理 $work。
+    rm -rf "$SIGNED_APP_DIR"
+    mkdir -p "$SIGNED_APP_DIR"
+    cp -R "$app" "$SIGNED_APP_DIR/"
+    SIGNED_APP_PATH="$SIGNED_APP_DIR/$app_name"
     hdiutil detach "$mount" -quiet
 
-    sign_bundle "$work/$app_name"
+    sign_bundle "$SIGNED_APP_PATH"
 
     echo "==> 重新生成 DMG"
     rm -f "$dmg"
     local staging="$work/staging"
     mkdir -p "$staging"
-    cp -R "$work/$app_name" "$staging/"
+    cp -R "$SIGNED_APP_PATH" "$staging/"
     ln -s /Applications "$staging/Applications"
     hdiutil create -volname "SnapCove" -srcfolder "$staging" -ov -format UDZO \
         -fs HFS+ "$dmg" >/dev/null
 
     echo "==> 重新生成 TGZ（含已签名 .app）"
     local tgz="$BUILD_DIR/SnapCove-$VERSION-macOS-$ARCH_TAG.tar.gz"
-    ( cd "$work" && tar czf "$tgz" "$app_name" )
+    ( cd "$SIGNED_APP_DIR" && tar czf "$tgz" "$app_name" )
 
     if [[ "$DO_NOTARIZE" == "1" ]]; then
         echo "==> 提交公证（notarytool）"
@@ -189,6 +204,10 @@ resign_dmg() {
 SIGNED_APP=""
 if [[ "$DO_SIGN" == "1" ]]; then
     resign_dmg "$DMG_PATH"
+    if [[ -z "${SIGNED_APP_PATH:-}" || ! -d "$SIGNED_APP_PATH" ]]; then
+        echo "错误：签名后未找到已签名 .app：${SIGNED_APP_PATH:-<未设置>}" >&2
+        exit 1
+    fi
     SIGNED_APP="$SIGNED_APP_PATH"
 else
     echo "提示：未签名（--sign 可用 SNAPCOVE_CODESIGN_IDENTITY 签名，--notarize 追加公证）。"
@@ -199,8 +218,8 @@ generate_pkg() {
     local app="${1:-}"
     local pkg="$BUILD_DIR/SnapCove-$VERSION-macOS-$ARCH_TAG.pkg"
     if [[ -z "$app" || ! -d "$app" ]]; then
-        echo "警告：找不到 SnapCove.app，跳过 PKG 生成" >&2
-        return 0
+        echo "错误：找不到 SnapCove.app（$app），无法生成 PKG" >&2
+        exit 1
     fi
     local work
     work="$(mktemp -d)"
@@ -222,6 +241,10 @@ generate_pkg() {
         productbuild --package "$component" "$pkg"
     fi
     rm -rf "$work"
+    if [[ ! -s "$pkg" ]]; then
+        echo "错误：PKG 生成失败：$pkg" >&2
+        exit 1
+    fi
     if [[ "$DO_NOTARIZE" == "1" && -f "$pkg" ]]; then
         : "${SNAPCOVE_NOTARY_PROFILE:?--notarize 需要设置 SNAPCOVE_NOTARY_PROFILE}"
         echo "==> 提交 PKG 公证（notarytool）"
@@ -234,5 +257,9 @@ generate_pkg() {
 PKG_APP="${SIGNED_APP:-$BUILD_DIR/bin/SnapCove.app}"
 generate_pkg "$PKG_APP"
 
-echo "安装包输出："
-ls -1 "$BUILD_DIR"/SnapCove-"$VERSION"-macOS-"$ARCH_TAG".* 2>/dev/null || true
+echo "==> 校验安装包输出"
+for ext in dmg pkg tar.gz; do
+    out="$BUILD_DIR/SnapCove-$VERSION-macOS-$ARCH_TAG.$ext"
+    [[ -s "$out" ]] || { echo "错误：缺少或为空的产物：$out" >&2; exit 1; }
+    ls -lh "$out"
+done

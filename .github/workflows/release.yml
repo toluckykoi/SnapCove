@@ -40,6 +40,10 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: true
 
+# 最小权限：构建 job 只需读仓库；release job 在自身定义中提升为 contents: write。
+permissions:
+  contents: read
+
 defaults:
   run:
     shell: bash
@@ -82,6 +86,8 @@ jobs:
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: 安装系统依赖
         run: |
@@ -203,6 +209,8 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: 安装 NSIS（生成 exe 安装包）
         run: |
@@ -296,7 +304,7 @@ jobs:
       - name: 构建并打包（exe + msi + zip）
         run: |
           . "$env:RUNNER_TEMP\env-windows-ci.ps1"
-          & scripts\build-windows.ps1 -Package -Arch ${{ matrix.ms_arch }} -Jobs 4
+          & scripts\build-windows.ps1 -Package -Arch ${{ matrix.ms_arch }} -Jobs 4 -- -DSNAPCOVE_REQUIRE_GPU=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: 验证 GPU 着色器已编入
@@ -342,6 +350,8 @@ jobs:
       CMAKE_PREFIX_PATH: ${{ github.workspace }}/qt/6.5.3/macos
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: 安装 Qt 6.5.3
         run: |
@@ -419,22 +429,46 @@ jobs:
   release:
     name: 创建 GitHub Release
     needs: [linux, windows, macos]
-    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish == 'true') }}
+    # 显式检查各 needs 结果：macOS 被 skip_macos 跳过时仍允许发布（该次发布不含 macOS 产物）。
+    if: ${{ always() && !cancelled() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish == 'true')) && needs.linux.result == 'success' && needs.windows.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
+      - name: 发布前检查
+        env:
+          SKIP_MACOS: ${{ inputs.skip_macos }}
+        run: |
+          if [[ "$SKIP_MACOS" == "true" ]]; then
+            echo "::warning::本次 Release 不含 macOS 产物（已跳过 macOS 构建）"
+            echo "本次 Release 不含 macOS 产物"
+          fi
+
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: 解析版本号
         id: version
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          if [[ -n "${{ inputs.version }}" ]]; then
-            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          if [[ -n "$VERSION" ]]; then
+            if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "错误：version 输入格式非法：$VERSION（应为 X.Y.Z）" >&2
+              exit 1
+            fi
+            resolved="$VERSION"
           else
             v="$(sed -n 's/^project(SnapCove VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
-            echo "version=${v}" >> "$GITHUB_OUTPUT"
+            resolved="$v"
+            if [[ ! "$resolved" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "错误：无法从 CMakeLists.txt 解析版本号：$resolved" >&2
+              exit 1
+            fi
           fi
+          printf 'version=%s\n' "$resolved" >> "$GITHUB_OUTPUT"
 
       - name: 下载三端产物
         uses: actions/download-artifact@v4
@@ -444,6 +478,8 @@ jobs:
 
       - name: 生成发布说明
         id: notes
+        env:
+          SKIP_MACOS: ${{ inputs.skip_macos }}
         run: |
           {
             echo "## 构建信息"
@@ -454,18 +490,33 @@ jobs:
             echo ""
             echo "> 由 GitHub Actions 自动构建；OCR 已编入 Vulkan/Metal GPU 后端。"
           } > RELEASE_NOTES.md
+          if [[ "$SKIP_MACOS" == "true" ]]; then
+            {
+              echo ""
+              echo "> 注意：本次 Release 不含 macOS 产物（skip_macos=true）。"
+            } >> RELEASE_NOTES.md
+          fi
           echo "notes=$GITHUB_WORKSPACE/RELEASE_NOTES.md" >> "$GITHUB_OUTPUT"
 
       - name: 创建 Release 并上传产物
         env:
           GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+          REPO: ${{ github.repository }}
+          NOTES_FILE: ${{ steps.notes.outputs.notes }}
         run: |
-          tag="v${{ steps.version.outputs.version }}"
-          if [[ "${{ github.event_name }}" == "push" ]]; then
-            tag="${{ github.ref_name }}"
+          tag="v$VERSION"
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            tag="$REF_NAME"
+          fi
+          if [[ -z "$tag" ]]; then
+            echo "错误：无法确定 Release tag" >&2
+            exit 1
           fi
           gh release create "$tag" artifacts/* \
-            --repo "${{ github.repository }}" \
-            --title "SnapCove v${{ steps.version.outputs.version }}" \
-            --notes-file "${{ steps.notes.outputs.notes }}" \
+            --repo "$REPO" \
+            --title "SnapCove v$VERSION" \
+            --notes-file "$NOTES_FILE" \
             --draft
