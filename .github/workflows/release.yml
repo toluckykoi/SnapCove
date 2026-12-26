@@ -304,7 +304,7 @@ jobs:
       - name: 构建并打包（exe + msi + zip）
         run: |
           . "$env:RUNNER_TEMP\env-windows-ci.ps1"
-          & scripts\build-windows.ps1 -Package -Arch ${{ matrix.ms_arch }} -Jobs 4 -- -DSNAPCOVE_REQUIRE_GPU=ON
+          & scripts\build-windows.ps1 -Package -Arch ${{ matrix.ms_arch }} -Jobs 4 -DSNAPCOVE_REQUIRE_GPU=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: 验证 GPU 着色器已编入

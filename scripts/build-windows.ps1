@@ -22,7 +22,8 @@ SnapCove Windows 构建入口（Ninja Release）。
   .\scripts\build-windows.ps1 -Package     # 正式构建 + NSIS/ZIP 安装包
   .\scripts\build-windows.ps1 -Arch arm64  # 目标架构：x64（默认）/ arm64（NSIS/MSI/ZIP）
   .\scripts\build-windows.ps1 -Jobs 8      # 限制并行任务数（-j8 / --jobs=8 亦可）
-  .\scripts\build-windows.ps1 -- -DSNAPCOVE_WITH_OPENCV=OFF   # 追加任意 CMake 参数
+  .\scripts\build-windows.ps1 -DSNAPCOVE_WITH_OPENCV=OFF      # 直接追加 CMake 参数（推荐）
+  .\scripts\build-windows.ps1 -- -DSNAPCOVE_WITH_OPENCV=OFF   # 旧写法兼容；PowerShell 会吞掉 --，等价于上一条
 
 -Test 与 -Package 互斥：测试构建不会被打包。
 
@@ -78,6 +79,10 @@ while ($index -lt $scriptArgs.Count) {
         $index += 2
     } elseif ($arg -match '^--?arch=(.+)$') {
         $targetArch = $Matches[1].ToLowerInvariant()
+        $index++
+    } elseif ($arg -match '^-D[A-Za-z0-9_]+(?::[A-Za-z0-9_]+)?=') {
+        # PowerShell 调用脚本时会吞掉 `--`，故直接接收 -D... 形式的 CMake 参数。
+        $extraArgs += $arg
         $index++
     } else {
         throw "未知参数：$arg（见 --help）"
