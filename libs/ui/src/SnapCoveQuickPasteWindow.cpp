@@ -654,14 +654,6 @@ QString snapCoveQuickPasteStyleSheet(const SnapCoveUiTheme& theme)
                "QScrollBar::handle:vertical:hover { background: %7; }"
                "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
                "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }"
-               "QMenu {"
-               "  background: %1; border: 1px solid %2; border-radius: 8px; padding: 5px;"
-               "}"
-               "QMenu::item {"
-               "  padding: 6px 26px 6px 12px; border-radius: 5px; color: %3;"
-               "}"
-               "QMenu::item:selected { background: %8; }"
-               "QMenu::separator { height: 1px; background: %2; margin: 5px 8px; }"
                "QLabel { background: transparent; color: %3; }"
                "#quickPasteStatus { color: %7; font-size: 11px; }"
                "#quickPasteMeta { color: %7; font-size: 11px; }")
@@ -1169,6 +1161,7 @@ void SnapCoveQuickPasteWindow::snapCoveBuildUi()
             connect(buffers, &QAction::triggered, this, [this] { snapCoveShowCopyBuffers(); });
             connect(settings, &QAction::triggered, this,
                     [this] { emit snapCoveSettingsRequested(); });
+            snapcove::snapCoveApplyRoundedMenu(moreMenu);
         });
 
     snapCoveReloadGroups();

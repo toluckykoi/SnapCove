@@ -34,6 +34,9 @@
 #include <snapcove/SnapCoveHistoryDialog.h>
 #include <snapcove/SnapCoveHistoryService.h>
 #include <snapcove/SnapCoveLog.h>
+#if defined(Q_OS_LINUX)
+#include <snapcove/SnapCoveLinuxCursorEnvironment.h>
+#endif
 #include <snapcove/SnapCoveLoggerService.h>
 #include <snapcove/SnapCoveLongShotService.h>
 #include <snapcove/SnapCoveLongShotStitcher.h>
@@ -654,6 +657,15 @@ bool SnapCoveApplication::initialize(QString* error)
     SNAPCOVE_LOG_INFO(logcategory::App, QStringLiteral("SnapCove %1 启动，数据目录=%2")
                                             .arg(QStringLiteral(SNAPCOVE_VERSION_STRING),
                                                  SnapCoveAppPaths::dataDir()));
+#if defined(Q_OS_LINUX)
+    {
+        const QString cursorReport = snapcove::snapCoveLinuxCursorEnvironmentReport();
+        if (!cursorReport.isEmpty())
+        {
+            SNAPCOVE_LOG_INFO(logcategory::Platform, cursorReport);
+        }
+    }
+#endif
 
     if (!snapCoveCreateServices(error))
     {
@@ -689,6 +701,11 @@ void SnapCoveApplication::startInteractive()
     if (!snapCoveInteractive_)
     {
         return;
+    }
+
+    while (QApplication::overrideCursor())
+    {
+        QApplication::restoreOverrideCursor();
     }
 
     snapCoveApplyAutostart();
@@ -2045,9 +2062,7 @@ void SnapCoveApplication::snapCoveBuildTrayMenu()
     {
         snapCoveTray_ = new QSystemTrayIcon(snapCoveMakeTrayIcon(), this);
         snapCoveTrayMenu_ = new QMenu(nullptr);
-        snapCoveTrayMenu_->setAttribute(Qt::WA_TranslucentBackground);
-        snapCoveTrayMenu_->setWindowFlag(Qt::FramelessWindowHint);
-        snapCoveTrayMenu_->setWindowFlag(Qt::NoDropShadowWindowHint);
+        snapcove::snapCoveApplyRoundedMenu(snapCoveTrayMenu_);
 #if !defined(Q_OS_MACOS)
         snapCoveTray_->setContextMenu(snapCoveTrayMenu_);
 #endif
@@ -2076,23 +2091,7 @@ void SnapCoveApplication::snapCoveBuildTrayMenu()
     menuFont.setPointSizeF(menuFontSize);
     menuFont.setFamily(snapCoveUiFontFamily());
     snapCoveTrayMenu_->setFont(menuFont);
-    const bool dark = snapCoveTheme_ && snapCoveTheme_->isDark();
-    const QString background = dark ? QStringLiteral("#1e2127") : QStringLiteral("#ffffff");
-    const QString border = dark ? QStringLiteral("#2f333b") : QStringLiteral("#e5e8ee");
-    const QString text = dark ? QStringLiteral("#e8eaef") : QStringLiteral("#171d28");
-    const QString selected = dark ? QStringLiteral("#2b3648") : QStringLiteral("#e3edff");
-    const QString disabled = dark ? QStringLiteral("#6b7280") : QStringLiteral("#a5abb5");
-    snapCoveTrayMenu_->setStyleSheet(
-        QStringLiteral("QMenu { background: %1; border: 1px solid %2;"
-                       " border-radius: 8px; padding: 5px; }"
-                       "QMenu::item { font-size: %3px; color: %4;"
-                       " padding: 6px 12px 6px 10px; margin: 1px 1px;"
-                       " border-radius: 5px; background: transparent; }"
-                       "QMenu::item:selected { background: %5; color: #3b82f6; }"
-                       "QMenu::item:disabled { color: %6; }"
-                       "QMenu::separator { height: 1px; background: %2;"
-                       " margin: 5px 8px; }")
-            .arg(background, border, QString::number(menuFontSize), text, selected, disabled));
+    snapcove::snapCoveApplyRoundedMenu(snapCoveTrayMenu_);
 
     snapCoveTrayMenu_->clear();
 

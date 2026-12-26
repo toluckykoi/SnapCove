@@ -19,6 +19,7 @@
 #include <cstdio>
 
 #if defined(Q_OS_LINUX)
+#include <snapcove/SnapCoveLinuxCursorEnvironment.h>
 #include <X11/Xlib.h>
 #endif
 
@@ -117,6 +118,8 @@ int main(int argc, char* argv[])
 #if defined(Q_OS_LINUX)
 
     XInitThreads();
+
+    snapcove::snapCoveApplyLinuxCursorEnvironment();
 
 #endif
 

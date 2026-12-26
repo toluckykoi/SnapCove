@@ -10,7 +10,7 @@
 
 
 #define MyAppName "SnapCove"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "SnapCove"
 #define MyAppExeName "SnapCove.exe"
 #define MyAppAssocName "SnapCove"
@@ -37,7 +37,7 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 OutputDir=..\..\build\packages
-OutputBaseFilename=SnapCove-{#MyAppVersion}-Windows-x64
+OutputBaseFilename=SnapCove-{#MyAppVersion}-Windows-x86_64
 SetupIconFile=..\..\packaging\branding\windows\SnapCove.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}

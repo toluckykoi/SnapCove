@@ -9,10 +9,12 @@
 #include <snapcove/SnapCoveWindowLevel.h>
 
 #include <QApplication>
+#include <QChildEvent>
 #include <QEvent>
 #include <QAction>
 #include <QMenu>
 #include <QPointer>
+#include <QSet>
 #include <QTimer>
 #include <QWidget>
 
@@ -158,66 +160,108 @@ void SnapCovePopupLayer::promoteVisiblePopups()
 }
 
 
+namespace
+{
+
+void snapCoveApplyRoundedMenuRecursive(QMenu* current, QSet<QMenu*>& visited)
+{
+    if (!current || visited.contains(current))
+    {
+        return;
+    }
+    visited.insert(current);
+    current->setProperty("snapCoveRoundedMenu", true);
+    current->setAttribute(Qt::WA_TranslucentBackground, true);
+    if (!current->isVisible())
+    {
+        const Qt::WindowFlags flags = current->windowFlags();
+        if (!(flags & Qt::FramelessWindowHint) || !(flags & Qt::NoDropShadowWindowHint))
+        {
+            current->setWindowFlags(flags | Qt::FramelessWindowHint |
+                                    Qt::NoDropShadowWindowHint);
+        }
+    }
+    const QPalette pal = current->palette();
+    const bool dark = pal.color(QPalette::Window).lightness() < 128;
+    const QString background = dark ? QStringLiteral("#1e2127") : QStringLiteral("#ffffff");
+    const QString border = dark ? QStringLiteral("#2f333b") : QStringLiteral("#e5e8ee");
+    const QString text = dark ? QStringLiteral("#e8eaef") : QStringLiteral("#171d28");
+    const QString selected = QStringLiteral("#3b82f6");
+    const QString qss =
+        QStringLiteral("QMenu { background-color: %1; border: 1px solid %2;"
+                       " border-radius: 8px; padding: 4px; }"
+                       "QMenu::item { background: transparent; color: %3;"
+                       " padding: 6px 22px 6px 12px; border-radius: 5px; }"
+                       "QMenu::item:selected { background-color: %4; color: #ffffff; }"
+                       "QMenu::item:disabled { color: #8b93a1; }"
+                       "QMenu::separator { height: 1px; background: %2;"
+                       " margin: 4px 8px; }")
+            .arg(background, border, text, selected);
+    if (current->styleSheet() != qss)
+    {
+        current->setStyleSheet(qss);
+    }
+    if (!current->property("snapCoveRoundedMenuHooked").toBool())
+    {
+        current->setProperty("snapCoveRoundedMenuHooked", true);
+        QObject::connect(current, &QMenu::aboutToShow, current,
+                         [current]() { snapCoveApplyRoundedMenu(current); });
+    }
+    for (QAction* action : current->actions())
+    {
+        if (QMenu* submenu = action ? action->menu() : nullptr)
+        {
+            snapCoveApplyRoundedMenuRecursive(submenu, visited);
+        }
+    }
+}
+
+}
+
 void snapCoveApplyRoundedMenu(QMenu* menu)
 {
     if (!menu)
     {
         return;
     }
-    auto* qmenu = menu;
-    const auto applyOne = [](QMenu* current)
-    {
-        if (!current || current->property("snapCoveRoundedMenu").toBool())
-        {
-            return;
-        }
-        current->setProperty("snapCoveRoundedMenu", true);
-        current->setAttribute(Qt::WA_TranslucentBackground, true);
-        const Qt::WindowFlags flags = current->windowFlags();
-        if (!(flags & Qt::FramelessWindowHint) || !(flags & Qt::NoDropShadowWindowHint))
-        {
-            current->setWindowFlags(flags | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
-        }
-        if (!current->styleSheet().contains(QStringLiteral("border-radius")))
-        {
-            const QPalette pal = current->palette();
-            const bool dark = pal.color(QPalette::Window).lightness() < 128;
-            const QString background =
-                dark ? QStringLiteral("#1e2127") : QStringLiteral("#ffffff");
-            const QString border = dark ? QStringLiteral("#2f333b") : QStringLiteral("#e5e8ee");
-            const QString text = dark ? QStringLiteral("#e8eaef") : QStringLiteral("#171d28");
-            const QString selected = QStringLiteral("#3b82f6");
-            current->setStyleSheet(
-                QStringLiteral("QMenu { background-color: %1; border: 1px solid %2;"
-                               " border-radius: 8px; padding: 4px; }"
-                               "QMenu::item { background: transparent; color: %3;"
-                               " padding: 6px 22px 6px 12px; border-radius: 5px; }"
-                               "QMenu::item:selected { background-color: %4; color: #ffffff; }"
-                               "QMenu::item:disabled { color: #8b93a1; }"
-                               "QMenu::separator { height: 1px; background: %2;"
-                               " margin: 4px 8px; }")
-                    .arg(background, border, text, selected));
-        }
-    };
-    applyOne(qmenu);
-    for (QAction* action : qmenu->actions())
-    {
-        if (QMenu* submenu = action ? action->menu() : nullptr)
-        {
-            snapCoveApplyRoundedMenu(submenu);
-        }
-    }
-    if (!qmenu->property("snapCoveRoundedMenuHooked").toBool())
-    {
-        qmenu->setProperty("snapCoveRoundedMenuHooked", true);
-        QObject::connect(qmenu, &QMenu::aboutToShow, qmenu,
-                         [qmenu]() { snapCoveApplyRoundedMenu(qmenu); });
-    }
+    QSet<QMenu*> visited;
+    snapCoveApplyRoundedMenuRecursive(menu, visited);
 }
 
 bool SnapCovePopupLayer::eventFilter(QObject* watched, QEvent* event)
 {
-    if (event->type() != QEvent::Show || !qApp)
+    if (!qApp || !event)
+    {
+        return QObject::eventFilter(watched, event);
+    }
+    const QEvent::Type type = event->type();
+    if (type == QEvent::Polish || type == QEvent::PolishRequest ||
+        type == QEvent::ChildAdded || type == QEvent::ShowToParent)
+    {
+        if (auto* menu = qobject_cast<QMenu*>(watched))
+        {
+            snapCoveApplyRoundedMenu(menu);
+        }
+        if (type == QEvent::ChildAdded)
+        {
+            if (auto* childEvent = static_cast<QChildEvent*>(event))
+            {
+                QObject* child = childEvent->child();
+                if (auto* childMenu = qobject_cast<QMenu*>(child))
+                {
+                    snapCoveApplyRoundedMenu(childMenu);
+                }
+                else if (auto* action = qobject_cast<QAction*>(child))
+                {
+                    if (QMenu* actionMenu = action->menu())
+                    {
+                        snapCoveApplyRoundedMenu(actionMenu);
+                    }
+                }
+            }
+        }
+    }
+    if (type != QEvent::Show)
     {
         return QObject::eventFilter(watched, event);
     }

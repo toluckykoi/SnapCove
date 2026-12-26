@@ -64,6 +64,7 @@
 #include <QPrinter>
 #include <QProxyStyle>
 #include <QScreen>
+#include <QSet>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QStyleOptionMenuItem>
@@ -196,43 +197,80 @@ SnapCoveMenuStyle* snapCoveSharedMenuStyle(const QColor& checkColor)
     return shared;
 }
 
+void snapCoveApplyMenuStyle(QMenu* menu);
+
+namespace
+{
+
+void snapCoveApplyMenuStyleRecursive(QMenu* current, QSet<QMenu*>& visited)
+{
+    if (!current || visited.contains(current))
+    {
+        return;
+    }
+    visited.insert(current);
+    constexpr qreal menuFontSize = 12.0;
+    QFont menuFont = QApplication::font();
+    menuFont.setPointSizeF(menuFontSize);
+    menuFont.setFamily(snapCoveUiFontFamily());
+    current->setAttribute(Qt::WA_TranslucentBackground);
+    if (!current->isVisible())
+    {
+        const Qt::WindowFlags flags = current->windowFlags();
+        if (!(flags & Qt::FramelessWindowHint) || !(flags & Qt::NoDropShadowWindowHint))
+        {
+            current->setWindowFlags(flags | Qt::FramelessWindowHint |
+                                    Qt::NoDropShadowWindowHint);
+        }
+    }
+    current->setFont(menuFont);
+
+    const bool dark = current->palette().color(QPalette::Window).lightness() < 128;
+    const QString background = dark ? QStringLiteral("#1e2127") : QStringLiteral("#ffffff");
+    const QString border = dark ? QStringLiteral("#2f333b") : QStringLiteral("#e5e8ee");
+    const QString text = dark ? QStringLiteral("#e8eaef") : QStringLiteral("#171d28");
+    const QString accent = QStringLiteral("#3b82f6");
+
+    current->setStyle(snapCoveSharedMenuStyle(QColor(accent)));
+    const QString qss =
+        QStringLiteral("QMenu { background-color: %1; border: 1px solid %2;"
+                       " border-radius: 8px; padding: 4px; }"
+                       "QMenu::item { background: transparent; color: %3;"
+                       " padding: 6px 22px 6px 12px; border-radius: 5px; }"
+                       "QMenu::item:selected { background-color: %4; color: #ffffff; }"
+                       "QMenu::item:disabled { color: #8b93a1; }"
+                       "QMenu::separator { height: 1px; background: %2;"
+                       " margin: 4px 8px; }")
+            .arg(background, border, text, accent);
+    if (current->styleSheet() != qss)
+    {
+        current->setStyleSheet(qss);
+    }
+    if (!current->property("snapCoveRoundedMenuHooked").toBool())
+    {
+        current->setProperty("snapCoveRoundedMenuHooked", true);
+        QObject::connect(current, &QMenu::aboutToShow, current,
+                         [current]() { snapCoveApplyMenuStyle(current); });
+    }
+    for (QAction* action : current->actions())
+    {
+        if (QMenu* submenu = action ? action->menu() : nullptr)
+        {
+            snapCoveApplyMenuStyleRecursive(submenu, visited);
+        }
+    }
+}
+
+}
+
 void snapCoveApplyMenuStyle(QMenu* menu)
 {
     if (!menu)
     {
         return;
     }
-    constexpr qreal menuFontSize = 12.0;
-    QFont menuFont = QApplication::font();
-    menuFont.setPointSizeF(menuFontSize);
-    menuFont.setFamily(snapCoveUiFontFamily());
-    menu->setAttribute(Qt::WA_TranslucentBackground);
-    menu->setWindowFlag(Qt::FramelessWindowHint);
-    menu->setWindowFlag(Qt::NoDropShadowWindowHint);
-    menu->setFont(menuFont);
-
-    const bool dark = menu->palette().color(QPalette::Window).lightness() < 128;
-    const QString background = dark ? QStringLiteral("#1e2127") : QStringLiteral("#ffffff");
-    const QString border = dark ? QStringLiteral("#2f333b") : QStringLiteral("#e5e8ee");
-    const QString text = dark ? QStringLiteral("#e8eaef") : QStringLiteral("#171d28");
-    const QString accent = QStringLiteral("#3b82f6");
-    const QString selected = dark ? QStringLiteral("#272b32") : QStringLiteral("#e3edff");
-    const QString disabled = dark ? QStringLiteral("#6b7280") : QStringLiteral("#a5abb5");
-    const QString separator = dark ? QStringLiteral("#2f333b") : QStringLiteral("#e5e8ee");
-
-    menu->setStyle(snapCoveSharedMenuStyle(QColor(accent)));
-    menu->setStyleSheet(QStringLiteral("QMenu { background: %1; border: 1px solid %2;"
-                                       " border-radius: 8px; padding: 4px; }"
-                                       "QMenu::item { font-size: %3px; color: %4;"
-                                       " padding: 5px 16px 5px 10px; margin: 0px 0px;"
-                                       " border-radius: 5px; background: transparent; }"
-                                       "QMenu::item:selected { background: %5; color: %6; }"
-                                       "QMenu::item:disabled { color: %7; }"
-                                       "QMenu::item:checked { color: %6; }"
-                                       "QMenu::separator { height: 1px; background: %8;"
-                                       " margin: 3px 6px; }")
-                            .arg(background, border, QString::number(menuFontSize), text, selected,
-                                 accent, disabled, separator));
+    QSet<QMenu*> visited;
+    snapCoveApplyMenuStyleRecursive(menu, visited);
 }
 
 bool snapCoveLooksLikeColor(const QString& text)

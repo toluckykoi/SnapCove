@@ -31,7 +31,8 @@ if(APPLE)
 elseif(UNIX)
     list(APPEND SNAPCOVE_PLATFORM_SOURCES
         src/SnapCoveX11Support.cpp
-        src/SnapCoveX11CaptureBackend.cpp)
+        src/SnapCoveX11CaptureBackend.cpp
+        src/SnapCoveLinuxCursorEnvironment.cpp)
 else()
     list(APPEND SNAPCOVE_PLATFORM_SOURCES
         src/SnapCoveGdiCaptureBackend.cpp
