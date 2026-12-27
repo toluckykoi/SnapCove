@@ -39,6 +39,9 @@ namespace snapcove
 class SnapCoveClipboardService;
 class SnapCoveTranslationInterface;
 
+// 暴露供回归测试使用（tests/test_quick_paste_style.cpp）。
+[[nodiscard]] QString snapCoveQuickPasteStyleSheet(const SnapCoveUiTheme& theme);
+
 class SnapCoveQuickPasteWindow final : public QWidget
 {
     Q_OBJECT

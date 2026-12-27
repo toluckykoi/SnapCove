@@ -95,6 +95,10 @@ snapCoveAddQtTest(snapcove_test_quick_paste_preview
     SOURCES test_quick_paste_preview.cpp
     LIBRARIES snapcove_ui snapcove_clipboard)
 
+snapCoveAddQtTest(snapcove_test_quick_paste_style
+    SOURCES test_quick_paste_style.cpp
+    LIBRARIES snapcove_ui)
+
 set_tests_properties(snapcove_test_window_detector PROPERTIES
     ENVIRONMENT_MODIFICATION "${_snapCoveClipboardTestEnvironment}")
 
@@ -181,6 +185,7 @@ set(SNAPCOVE_TEST_TARGETS
     snapcove_test_history
     snapcove_test_clipboard_storage
     snapcove_test_clipboard_roundtrip
+    snapcove_test_quick_paste_style
     snapcove_test_settings_dialog
     snapcove_test_pin
     snapcove_test_long_shot

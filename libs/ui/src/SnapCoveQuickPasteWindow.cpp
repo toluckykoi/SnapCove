@@ -564,29 +564,31 @@ class SnapCoveListFade final : public QWidget
     QColor snapCoveColor_ = QColor(0xf7, 0xf8, 0xfa);
 };
 
+} // namespace
+
 QString snapCoveQuickPasteStyleSheet(const SnapCoveUiTheme& theme)
 {
     const QColor panel = theme.dark ? QColor(0x1a, 0x1e, 0x24) : QColor(0xf4, 0xf6, 0xfa);
     const QColor input = theme.dark ? QColor(0x24, 0x29, 0x31) : QColor(0xff, 0xff, 0xff);
     return QStringLiteral(
-               "#quickPasteTitle { color: %3; font-weight: 600; }"
+               "#quickPasteTitle { color: %2; font-weight: 600; }"
                "#quickPasteSearch {"
-               "  background: %4;"
-               "  border: 1px solid %2;"
+               "  background: %3;"
+               "  border: 1px solid %1;"
                "  border-radius: 8px;"
                "  padding: 3px 9px;"
-               "  color: %3;"
+               "  color: %2;"
                "  font-size: 12px;"
-               "  selection-background-color: %5;"
+               "  selection-background-color: %4;"
                "}"
-               "#quickPasteSearch:focus { border-color: %5; }"
+               "#quickPasteSearch:focus { border-color: %4; }"
                "#quickPasteGroupPanel, #quickPastePreviewPanel {"
-               "  background: %6;"
-               "  border: 1px solid %2;"
+               "  background: %5;"
+               "  border: 1px solid %1;"
                "  border-radius: 9px;"
                "}"
                "#quickPasteGroupTitle, #quickPastePreviewTitle {"
-               "  color: %7;"
+               "  color: %6;"
                "  font-size: 11px;"
                "  font-weight: 600;"
                "}"
@@ -594,38 +596,38 @@ QString snapCoveQuickPasteStyleSheet(const SnapCoveUiTheme& theme)
                "  background: transparent;"
                "  border: none;"
                "  outline: 0;"
-               "  color: %3;"
+               "  color: %2;"
                "}"
 
                "QListWidget#quickPasteList { padding-bottom: 12px; }"
                "QListWidget::item { border: none; background: transparent; }"
                "QListWidget#quickPasteGroups::item {"
-               "  padding: 6px 8px; border-radius: 6px; color: %3;"
+               "  padding: 6px 8px; border-radius: 6px; color: %2;"
                "}"
-               "QListWidget#quickPasteGroups::item:hover { background: %8; }"
+               "QListWidget#quickPasteGroups::item:hover { background: %7; }"
                "QListWidget#quickPasteGroups::item:selected {"
-               "  background: %5; color: #ffffff;"
+               "  background: %4; color: #ffffff;"
                "}"
                "QTextBrowser {"
                "  background: transparent;"
                "  border: none;"
-               "  color: %3;"
-               "  selection-background-color: %5;"
+               "  color: %2;"
+               "  selection-background-color: %4;"
                "}"
                "QPushButton {"
-               "  background: %4;"
-               "  border: 1px solid %2;"
+               "  background: %3;"
+               "  border: 1px solid %1;"
                "  border-radius: 5px;"
                "  padding: 1px 8px;"
                "  min-width: 0px;"
                "  font-size: 12px;"
-               "  color: %3;"
+               "  color: %2;"
                "}"
-               "QPushButton:hover { background: %8; }"
-               "QPushButton:pressed { background: %9; }"
+               "QPushButton:hover { background: %7; }"
+               "QPushButton:pressed { background: %8; }"
                "QPushButton:default {"
-               "  background: %5;"
-               "  border-color: %5;"
+               "  background: %4;"
+               "  border-color: %4;"
                "  color: #ffffff;"
                "}"
                "QToolButton {"
@@ -633,7 +635,7 @@ QString snapCoveQuickPasteStyleSheet(const SnapCoveUiTheme& theme)
                "  border: 1px solid transparent;"
                "  border-radius: 5px;"
                "  padding: 2px 7px;"
-               "  color: %3;"
+               "  color: %2;"
                "}"
                "#quickPasteMore { padding: 1px 14px 1px 6px; min-width: 0px; font-size: 12px; }"
                "#quickPasteMore::menu-indicator {"
@@ -641,26 +643,29 @@ QString snapCoveQuickPasteStyleSheet(const SnapCoveUiTheme& theme)
                "  subcontrol-position: right center;"
                "  right: 4px;"
                "}"
-               "QToolButton:hover { background: %8; border-color: %2; }"
+               "QToolButton:hover { background: %7; border-color: %1; }"
                "QToolButton:checked {"
-               "  background: %10;"
-               "  border-color: %5;"
+               "  background: %9;"
+               "  border-color: %4;"
                "}"
                "QSplitter::handle { background: transparent; width: 6px; }"
                "QScrollBar:vertical { background: transparent; width: 9px; margin: 2px; }"
                "QScrollBar::handle:vertical {"
-               "  background: %2; border-radius: 4px; min-height: 24px;"
+               "  background: %1; border-radius: 4px; min-height: 24px;"
                "}"
-               "QScrollBar::handle:vertical:hover { background: %7; }"
+               "QScrollBar::handle:vertical:hover { background: %6; }"
                "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
                "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }"
-               "QLabel { background: transparent; color: %3; }"
-               "#quickPasteStatus { color: %7; font-size: 11px; }"
-               "#quickPasteMeta { color: %7; font-size: 11px; }")
-        .arg(theme.surface.name(), theme.border.name(), theme.text.name(), input.name(),
-             theme.accent.name(), panel.name(), theme.muted.name(), theme.hover.name(),
-             theme.pressed.name(), theme.checked.name());
+               "QLabel { background: transparent; color: %2; }"
+               "#quickPasteStatus { color: %6; font-size: 11px; }"
+               "#quickPasteMeta { color: %6; font-size: 11px; }")
+        .arg(theme.border.name(), theme.text.name(), input.name(), theme.accent.name(),
+             panel.name(), theme.muted.name(), theme.hover.name(), theme.pressed.name(),
+             theme.checked.name());
 }
+
+namespace
+{
 
 QRect snapCovePhysicalRectToDip(const QRect& physical)
 {
