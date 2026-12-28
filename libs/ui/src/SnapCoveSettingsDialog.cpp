@@ -2642,7 +2642,7 @@ QWidget* SnapCoveSettingsDialog::snapCoveCreateAboutPage()
     title->setObjectName(QStringLiteral("snapCoveAboutTitle"));
     title->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     nameRow->addWidget(title, 0, Qt::AlignVCenter);
-    auto* versionPill = new QLabel(QStringLiteral("v%1 Beta").arg(snapCoveAboutVersionText()), page);
+    auto* versionPill = new QLabel(QStringLiteral("v%1").arg(snapCoveAboutVersionText()), page);
     versionPill->setObjectName(QStringLiteral("snapCoveAboutPill"));
     versionPill->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     nameRow->addWidget(versionPill, 0, Qt::AlignVCenter);
@@ -2865,7 +2865,7 @@ QWidget* SnapCoveSettingsDialog::snapCoveCreateAboutPage()
     const QString licensesLabel =
         snapCoveText(QStringLiteral("settings.about.licenses"), QStringLiteral("开源许可"));
     const QString footerHtml =
-        QStringLiteral("%1 %2 Beta · %3 luckykoi · "
+        QStringLiteral("%1 %2 · %3 luckykoi · "
                        "<a href=\"apache\">%4 Apache-2.0</a> · "
                        "<a href=\"qt\">Qt %5 / C++20</a>")
             .arg(versionLabel.toHtmlEscaped(), snapCoveAboutVersionText().toHtmlEscaped(),
