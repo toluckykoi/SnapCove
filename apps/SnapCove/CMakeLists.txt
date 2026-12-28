@@ -252,4 +252,17 @@ if(UNIX AND NOT APPLE)
             "（QT6_INSTALL_PLUGINS=${QT6_INSTALL_PLUGINS}），"
             "Linux 下中文输入法可能无法工作。")
     endif()
+
+    if(_snapCoveQtPluginsDir
+            AND EXISTS "${_snapCoveQtPluginsDir}/platforms/libqoffscreen.so")
+        message(STATUS
+            "SnapCove: 安装 Qt offscreen 平台插件自 ${_snapCoveQtPluginsDir}/platforms")
+        install(FILES "${_snapCoveQtPluginsDir}/platforms/libqoffscreen.so"
+            DESTINATION plugins/platforms)
+    else()
+        message(WARNING
+            "SnapCove: 未找到 Qt offscreen 平台插件"
+            "（${_snapCoveQtPluginsDir}/platforms/libqoffscreen.so），"
+            "无头环境 QT_QPA_PLATFORM=offscreen 将无法启动。")
+    endif()
 endif()

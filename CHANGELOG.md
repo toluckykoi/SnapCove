@@ -2,6 +2,15 @@
 
 本文件记录 SnapCove 的重要变更。
 
+## [1.0.6] - 2026-12-28
+
+### 修复
+- Linux：运行包（deb/rpm/tar.gz/AppImage）补齐 Qt `offscreen` 平台插件 `plugins/platforms/libqoffscreen.so`，修复无头环境 `QT_QPA_PLATFORM=offscreen` 启动时因缺少平台插件在应用初始化前退出的问题；`xcb` 桌面启动保持不变。
+- 翻译窗口：译文标题栏不再显示翻译引擎内部标识与字数（如 `selfHosted · 16`）。
+
+### 变更
+- 版本号由 1.0.5 升级为 1.0.6。
+
 ## [1.0.5] - 2026-12-28
 
 ### 新增

@@ -491,9 +491,6 @@ void SnapCoveTranslateWindow::snapCoveBuildUi()
                    resultCard);
     resultTitle->setObjectName(QStringLiteral("translatePaneTitle"));
     resultHeader->addWidget(resultTitle);
-    snapCoveResultMeta_ = new QLabel(resultCard);
-    snapCoveResultMeta_->setObjectName(QStringLiteral("translateMuted"));
-    resultHeader->addWidget(snapCoveResultMeta_);
     resultHeader->addStretch(1);
     resultLayout->addLayout(resultHeader);
 
@@ -1177,9 +1174,6 @@ void SnapCoveTranslateWindow::snapCoveHandleImageSuccess(const SnapCoveTranslate
         snapCoveOriginalImageButton_->setChecked(false);
         snapCoveUpdateImagePreview();
     }
-    snapCoveResultMeta_->setText(QStringLiteral("%1 · %2")
-                                     .arg(snapCoveTranslateProviderKey(result.provider))
-                                     .arg(snapCoveResultEdit_->toPlainText().size()));
     snapCoveCopyButton_->setEnabled(!snapCoveResultEdit_->toPlainText().isEmpty());
 }
 
@@ -1225,9 +1219,6 @@ void SnapCoveTranslateWindow::snapCoveHandleTextSuccess(const SnapCoveTranslateR
         snapCoveOriginalImageButton_->setChecked(false);
         snapCoveUpdateImagePreview();
     }
-    snapCoveResultMeta_->setText(QStringLiteral("%1 · %2")
-                                     .arg(snapCoveTranslateProviderKey(result.provider))
-                                     .arg(snapCoveResultEdit_->toPlainText().size()));
     snapCoveCopyButton_->setEnabled(!snapCoveResultEdit_->toPlainText().isEmpty());
 }
 
@@ -1288,7 +1279,6 @@ void SnapCoveTranslateWindow::snapCoveResetResultState()
     snapCoveTranslatedImageButton_->setEnabled(false);
     snapCoveSaveImageButton_->setEnabled(false);
     snapCoveCopyButton_->setEnabled(false);
-    snapCoveResultMeta_->clear();
     snapCoveUpdateImagePreview();
 }
 

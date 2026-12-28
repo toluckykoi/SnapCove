@@ -159,7 +159,6 @@ class SnapCoveTranslateWindow final : public QWidget
     QPlainTextEdit* snapCoveSourceEdit_ = nullptr;
     QPlainTextEdit* snapCoveResultEdit_ = nullptr;
     QLabel* snapCoveSourceMeta_ = nullptr;
-    QLabel* snapCoveResultMeta_ = nullptr;
     QLabel* snapCoveStatusLabel_ = nullptr;
     QLabel* snapCoveProviderHint_ = nullptr;
     QProgressBar* snapCoveProgress_ = nullptr;
