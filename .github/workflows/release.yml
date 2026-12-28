@@ -167,6 +167,7 @@ jobs:
         run: |
           mkdir -p dist
           cp build/linux-release/SnapCove-*-Linux-* dist/ || true
+          cp build/linux-release/snapcove_*.deb dist/ || true
           ls -lh dist
           for ext in tar.gz deb rpm AppImage; do
             ls dist/SnapCove-*-Linux-${{ matrix.pkg_arch }}.$ext >/dev/null

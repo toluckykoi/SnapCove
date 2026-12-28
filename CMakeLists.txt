@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(SnapCove VERSION 1.0.4 LANGUAGES CXX)
+project(SnapCove VERSION 1.0.5 LANGUAGES CXX)
 
 if(UNIX AND NOT APPLE AND CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
     set(CMAKE_INSTALL_PREFIX "/opt/snapcove" CACHE PATH
@@ -401,7 +401,11 @@ else()
     set(CPACK_PACKAGE_FILE_NAME
         "SnapCove-${PROJECT_VERSION}-Linux-${_snapCoveArch}")
     set(CPACK_DEBIAN_PACKAGE_NAME "snapcove")
-    set(CPACK_DEBIAN_PACKAGE_MAINTAINER "SnapCove")
+    set(CPACK_PACKAGE_CONTACT "luckykoi <toluckykoi@163.com>")
+    set(CPACK_DEBIAN_PACKAGE_MAINTAINER "luckykoi <toluckykoi@163.com>")
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
+        "SnapCove：截图、标注、长截图、录屏、贴图、OCR、翻译与剪贴板历史工具")
+    set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/toluckykoi/SnapCove")
 
 
     set(CPACK_DEBIAN_PACKAGE_DEPENDS
@@ -444,6 +448,17 @@ else()
                 "share/icons/hicolor/${_snapCoveIconSize}x${_snapCoveIconSize}/apps"
                 RENAME snapcove.png)
     endforeach()
+
+    # 星火应用商店要求 .desktop 位于 /usr/share/applications、图标位于
+    # /usr/share/icons/hicolor；CPack 的绝对 DESTINATION 会直接写入宿主机，
+    # 因此在 DEB 暂存阶段由预构建脚本额外注入这些系统级文件，
+    # /opt/snapcove 原有布局与 TGZ/RPM 均不受影响。
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/cpack_pre_build.cmake.in"
+        "${CMAKE_BINARY_DIR}/generated/linux/cpack_pre_build.cmake"
+        @ONLY)
+    set(CPACK_PRE_BUILD_SCRIPTS
+        "${CMAKE_BINARY_DIR}/generated/linux/cpack_pre_build.cmake")
 
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated/linux")
     foreach(script postinst prerm postrm)

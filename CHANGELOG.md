@@ -2,6 +2,16 @@
 
 本文件记录 SnapCove 的重要变更。
 
+## [1.0.5] - 2026-12-28
+
+### 新增
+- Linux：为星火应用商店投稿，DEB 额外安装 `/usr/share/applications/snapcove.desktop` 与 `/usr/share/icons/hicolor` 下的各尺寸图标（原有 `/opt/snapcove` 布局与 desktop 模板保留）。
+- Linux：`scripts/package-linux.sh` 与 Release 工作流额外输出符合星火命名规范的投稿副本 `snapcove_<版本>-1_<架构>.deb`（`x86_64` → `amd64`、`aarch64` → `arm64`），内容与原 `SnapCove-<版本>-Linux-<架构>.deb` 一致，原产物文件名不变。
+
+### 变更
+- Linux DEB：Maintainer 与联系人改为 `luckykoi <toluckykoi@163.com>`，新增 `Homepage: https://github.com/toluckykoi/SnapCove`，`Description` 改为中英双语（中文在前、英文在后）。
+- 版本号由 1.0.4 升级为 1.0.5。
+
 ## [1.0.4] - 2026-12-28
 
 ### 新增

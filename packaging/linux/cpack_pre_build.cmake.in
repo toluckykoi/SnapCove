@@ -1,0 +1,36 @@
+# 星火应用商店投稿适配：仅对 DEB 注入 /usr/share 下的 desktop 与图标。
+# CPack 调用本脚本时已把文件安装到 CPACK_TEMPORARY_DIRECTORY 暂存根目录。
+if(NOT CPACK_GENERATOR MATCHES "(^|;)DEB($|;)")
+    return()
+endif()
+
+if(NOT CPACK_TEMPORARY_DIRECTORY)
+    message(FATAL_ERROR "cpack_pre_build: CPACK_TEMPORARY_DIRECTORY 未设置")
+endif()
+
+set(_stage "${CPACK_TEMPORARY_DIRECTORY}")
+set(_source_root "@CMAKE_CURRENT_SOURCE_DIR@")
+set(_desktop_src "@CMAKE_BINARY_DIR@/generated/snapcove.desktop")
+
+file(MAKE_DIRECTORY "${_stage}/usr/share/applications")
+file(COPY_FILE "${_desktop_src}"
+    "${_stage}/usr/share/applications/snapcove.desktop")
+file(CHMOD "${_stage}/usr/share/applications/snapcove.desktop"
+    PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
+
+file(MAKE_DIRECTORY "${_stage}/usr/share/icons/hicolor/scalable/apps")
+file(COPY_FILE "${_source_root}/packaging/branding/snapcove-app-icon.svg"
+    "${_stage}/usr/share/icons/hicolor/scalable/apps/snapcove.svg")
+file(CHMOD "${_stage}/usr/share/icons/hicolor/scalable/apps/snapcove.svg"
+    PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
+
+foreach(_size 16 20 24 32 40 48 64 128 256 512 1024)
+    file(MAKE_DIRECTORY
+        "${_stage}/usr/share/icons/hicolor/${_size}x${_size}/apps")
+    file(COPY_FILE
+        "${_source_root}/packaging/branding/png/snapcove-${_size}.png"
+        "${_stage}/usr/share/icons/hicolor/${_size}x${_size}/apps/snapcove.png")
+    file(CHMOD
+        "${_stage}/usr/share/icons/hicolor/${_size}x${_size}/apps/snapcove.png"
+        PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
+endforeach()

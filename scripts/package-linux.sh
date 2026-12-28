@@ -121,6 +121,19 @@ echo "==> 生成 CPack 安装包（${generator_list}）"
 cpack --config "$BUILD_DIR/CPackConfig.cmake" -C Release -G "$generator_list" \
     -B "$BUILD_DIR"
 
+# 星火应用商店投稿副本：文件名遵循 <包名>_<版本>-<修订>_<架构>.deb，
+# 内容与原 SnapCove-<版本>-Linux-<架构>.deb 完全一致（仅文件名不同）。
+deb_arch=""
+case "$arch" in
+    x86_64) deb_arch="amd64" ;;
+    aarch64) deb_arch="arm64" ;;
+    armv7l) deb_arch="armhf" ;;
+esac
+if [[ -n "$deb_arch" && -f "$BUILD_DIR/SnapCove-${version}-Linux-${arch}.deb" ]]; then
+    cp -f "$BUILD_DIR/SnapCove-${version}-Linux-${arch}.deb" \
+        "$BUILD_DIR/snapcove_${version}-1_${deb_arch}.deb"
+fi
+
 echo "==> 生成 AppDir"
 appdir="$BUILD_DIR/AppDir"
 rm -rf "$appdir"
@@ -158,3 +171,4 @@ fi
 
 echo "==> 安装包输出："
 ls -1 "$BUILD_DIR"/SnapCove-*-Linux-* 2>/dev/null || true
+ls -1 "$BUILD_DIR"/snapcove_*.deb 2>/dev/null || true
