@@ -106,11 +106,11 @@ build/linux-release/bin/SnapCove                      # Linux 主程序（正式
 build/linux-release/bin/tests/*                       # Linux 单元测试与基准（仅 --test）
 build/linux-release/bin/SnapCoveLongShotTarget        # 长截图滚动目标（仅 --test）
 build/linux-release/bin/tools/snapcove_ocr_probe      # OCR 调试工具（仅 --test）
-build/linux-release/SnapCove-1.0.6-Linux-x86_64.tar.gz    # scripts/package-linux.sh（TGZ）
-build/linux-release/SnapCove-1.0.6-Linux-x86_64.deb       # scripts/package-linux.sh（需 dpkg-deb）
-build/linux-release/SnapCove-1.0.6-Linux-x86_64.rpm       # scripts/package-linux.sh（需 rpmbuild）
-build/linux-release/SnapCove-1.0.6-Linux-x86_64.AppImage  # scripts/package-linux.sh（需 appimagetool）
-build/linux-release/snapcove_1.0.6-1_amd64.deb            # 星火商店投稿副本（与原 deb 内容一致，仅文件名不同）
+build/linux-release/SnapCove-1.0.7-Linux-x86_64.tar.gz    # scripts/package-linux.sh（TGZ）
+build/linux-release/SnapCove-1.0.7-Linux-x86_64.deb       # scripts/package-linux.sh（需 dpkg-deb）
+build/linux-release/SnapCove-1.0.7-Linux-x86_64.rpm       # scripts/package-linux.sh（需 rpmbuild）
+build/linux-release/SnapCove-1.0.7-Linux-x86_64.AppImage  # scripts/package-linux.sh（需 appimagetool）
+build/linux-release/snapcove_1.0.7-1_amd64.deb            # 星火商店投稿副本（与原 deb 内容一致，仅文件名不同）
 ```
 
 ### 构建要点
@@ -172,8 +172,8 @@ cd SnapCove
 build/ninja-release/bin/SnapCove.exe                    # Windows 主程序（正式构建 / -Package）
 build/ninja-release/bin/tests/*.exe                     # Windows 单元测试与基准（仅 -Test）
 build/ninja-release/bin/SnapCoveLongShotTarget.exe      # 长截图滚动目标（仅 -Test）
-build/ninja-release/SnapCove-1.0.6-Windows-x86_64.exe   # -Package（NSIS 安装包）
-build/ninja-release/SnapCove-1.0.6-Windows-x86_64.zip   # -Package（便携 ZIP）
+build/ninja-release/SnapCove-1.0.7-Windows-x86_64.exe   # -Package（NSIS 安装包）
+build/ninja-release/SnapCove-1.0.7-Windows-x86_64.zip   # -Package（便携 ZIP）
 ```
 
 ### 构建要点

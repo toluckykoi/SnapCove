@@ -115,7 +115,7 @@ bool snapCoveBringToForeground(QWidget* window, QString* detail, bool topMost)
     if (topMost)
     {
 
-        mac::setWindowLevel(windowNumber, 3);
+        mac::setTopmostWindowLevel(windowNumber);
     }
     window->raise();
     window->activateWindow();

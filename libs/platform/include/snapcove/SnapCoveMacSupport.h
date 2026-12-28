@@ -20,6 +20,15 @@
 namespace snapcove::mac
 {
 
+constexpr int floatingWindowLevel = 3;
+constexpr int statusWindowLevel = 25;
+constexpr int overlayChromeWindowLevel = 26;
+
+void setOverlayChromeGuard(bool active);
+int topmostWindowLevel();
+bool promoteOverlayWindow(quintptr windowNumber);
+bool setTopmostWindowLevel(quintptr windowNumber);
+
 bool available();
 QString lastError();
 

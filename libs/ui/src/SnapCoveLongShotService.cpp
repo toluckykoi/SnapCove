@@ -2059,7 +2059,7 @@ void SnapCoveLongShotService::snapCoveRaiseControls()
         {
             continue;
         }
-        mac::setWindowLevel(windowNumber, 3);
+        mac::setTopmostWindowLevel(windowNumber);
     }
 #endif
 }

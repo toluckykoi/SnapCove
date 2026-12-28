@@ -16,11 +16,15 @@
 #include <snapcove/SnapCovePopupLayer.h>
 #include <snapcove/SnapCoveShotHistoryKeys.h>
 #include <snapcove/SnapCoveTranslationInterface.h>
+#if defined(Q_OS_MACOS)
+#include <snapcove/SnapCoveMacSupport.h>
+#endif
 
 #include <QApplication>
 #include <QClipboard>
 #include <QCursor>
 #include <QDateTime>
+#include <QDialog>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -377,6 +381,33 @@ bool SnapCoveOverlayManager::eventFilter(QObject* watched, QEvent* event)
         return QObject::eventFilter(watched, event);
     }
     snapCoveApplyMaskLayer();
+#if defined(Q_OS_MACOS)
+    if (qobject_cast<QDialog*>(widget))
+    {
+        const quintptr windowNumber =
+            snapcove::mac::windowNumberForNativeView(quintptr(widget->winId()));
+        if (windowNumber != 0)
+        {
+            snapcove::mac::promoteOverlayWindow(windowNumber);
+        }
+        const QPointer<QWidget> guarded(widget);
+        QTimer::singleShot(0, this,
+                           [guarded]()
+                           {
+                               if (!guarded)
+                               {
+                                   return;
+                               }
+                               const quintptr delayed =
+                                   snapcove::mac::windowNumberForNativeView(
+                                       quintptr(guarded->winId()));
+                               if (delayed != 0)
+                               {
+                                   snapcove::mac::promoteOverlayWindow(delayed);
+                               }
+                           });
+    }
+#endif
     requestRepaint();
     return QObject::eventFilter(watched, event);
 }
@@ -494,10 +525,26 @@ void SnapCoveOverlayManager::snapCoveRestackMaskWindows()
 #else
     for (QWidget* widget : masks)
     {
+#if defined(Q_OS_MACOS)
+        const quintptr windowNumber =
+            snapcove::mac::windowNumberForNativeView(quintptr(widget->winId()));
+        if (windowNumber != 0)
+        {
+            snapcove::mac::setWindowLevel(windowNumber, snapcove::mac::statusWindowLevel);
+        }
+#endif
         widget->raise();
     }
     for (QWidget* widget : orderedChrome)
     {
+#if defined(Q_OS_MACOS)
+        const quintptr windowNumber =
+            snapcove::mac::windowNumberForNativeView(quintptr(widget->winId()));
+        if (windowNumber != 0)
+        {
+            snapcove::mac::promoteOverlayWindow(windowNumber);
+        }
+#endif
         widget->raise();
     }
 #endif
@@ -609,6 +656,10 @@ void SnapCoveOverlayManager::snapCoveApplyMaskLayer()
     {
         if (!widget || !widget->isVisible() || snapCoveIsMaskWindow(widget) ||
             snapCoveIsCaptureChrome(widget))
+        {
+            continue;
+        }
+        if (qobject_cast<QDialog*>(widget))
         {
             continue;
         }
@@ -942,6 +993,9 @@ bool SnapCoveOverlayManager::begin(const QVector<SnapCoveCaptureFrame>& frames,
     snapCoveUpdateHoverWindow();
     requestRepaint();
 
+#if defined(Q_OS_MACOS)
+    snapcove::mac::setOverlayChromeGuard(true);
+#endif
     snapCoveApplyMaskLayer();
 
     if (snapCoveOptions_.autoConfirmCopyAfterMs > 0)
@@ -2515,6 +2569,9 @@ void SnapCoveOverlayManager::closeWindows()
         window->deleteLater();
     }
     snapCoveWindows_.clear();
+#if defined(Q_OS_MACOS)
+    snapcove::mac::setOverlayChromeGuard(false);
+#endif
     snapCoveActiveIndex_ = -1;
     snapCoveLastActiveIndex_ = -1;
     snapCoveKeptVisible_ = false;

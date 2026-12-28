@@ -1302,8 +1302,14 @@ void SnapCoveEditorWindow::snapCovePositionShortcutHintOverlay()
     }
 
     const QRect area = screen->geometry();
-    const QRect target(area.left(), area.bottom() - hintSize.height() + 1, hintSize.width(),
-                       hintSize.height());
+#if defined(Q_OS_MACOS)
+    const QRect available = screen->availableGeometry();
+    const QRect placement = available.isValid() && !available.isEmpty() ? available : area;
+#else
+    const QRect placement = area;
+#endif
+    const QRect target(placement.left(), placement.bottom() - hintSize.height() + 1,
+                       hintSize.width(), hintSize.height());
     snapCoveShortcutHintOverlay_->setGeometry(target);
     if (snapCoveShortcutHintOverlay_->isVisible())
     {

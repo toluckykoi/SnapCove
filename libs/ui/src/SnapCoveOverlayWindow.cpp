@@ -234,6 +234,13 @@ void SnapCoveOverlayWindow::forceForeground()
     {
         SNAPCOVE_LOG_WARN(logcategory::Overlay, QStringLiteral("遮罩抢前台失败: %1").arg(detail));
     }
+#if defined(Q_OS_MACOS)
+    const quintptr windowNumber = mac::windowNumberForNativeView(quintptr(winId()));
+    if (windowNumber != 0)
+    {
+        mac::setWindowLevel(windowNumber, mac::statusWindowLevel);
+    }
+#endif
 }
 
 void SnapCoveOverlayWindow::setKeptVisible(bool kept)
@@ -1400,38 +1407,11 @@ void SnapCoveOverlayWindow::snapCoveDrawHint(QPainter& painter)
     }
     else if (hasSelection)
     {
-        if (editOnConfirm)
-        {
-            text = snapCoveManager_->text(
-                QStringLiteral("overlay.hint.adjustEdit"),
-                QStringLiteral("拖动/八向缩放 · Enter 标注 · Ctrl+S 保存 · 右键取消"));
-        }
-        else if (saveOnConfirm)
-        {
-            text = snapCoveManager_->text(
-                QStringLiteral("overlay.hint.adjustSave"),
-                QStringLiteral("拖动/八向缩放 · Enter 保存 · Ctrl+S 保存 · 右键取消"));
-        }
-        else
-        {
-            text = snapCoveManager_->text(
-                QStringLiteral("overlay.hint.adjust"),
-                QStringLiteral("拖动/八向缩放 · Enter 复制 · Ctrl+S 保存 · 右键取消"));
-        }
+        return;
     }
     else if (editOnConfirm)
     {
-        if (snapCoveManager_->options().smartWindowSelection())
-        {
-            text = snapCoveManager_->text(
-                QStringLiteral("overlay.hint.smartSelectEdit"),
-                QStringLiteral("拖拽框选 · 单击截取窗口 · 松开即进入标注 · 右键取消"));
-        }
-        else
-        {
-            text = snapCoveManager_->text(QStringLiteral("overlay.hint.selectEdit"),
-                                          QStringLiteral("拖拽框选 · 松开即进入标注 · 右键取消"));
-        }
+        return;
     }
     else if (saveOnConfirm)
     {

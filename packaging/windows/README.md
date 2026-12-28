@@ -28,17 +28,17 @@
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging/windows/SnapCove.iss
 ```
 
-产物输出到 `build/packages/SnapCove-1.0.6-Windows-x86_64.exe`。
+产物输出到 `build/packages/SnapCove-1.0.7-Windows-x86_64.exe`。
 
 ## 生成 ZIP 绿色版（用于升级）
 
 ```powershell
-Compress-Archive -Path build\ninja-release\bin\* -DestinationPath build\packages\SnapCove-1.0.6-Windows-x86_64.zip
+Compress-Archive -Path build\ninja-release\bin\* -DestinationPath build\packages\SnapCove-1.0.7-Windows-x86_64.zip
 ```
 
 升级时运行：
 ```bat
-upgrade-zip.bat "%LOCALAPPDATA%\Programs\SnapCove" "SnapCove-1.0.6-Windows-x86_64.zip"
+upgrade-zip.bat "%LOCALAPPDATA%\Programs\SnapCove" "SnapCove-1.0.7-Windows-x86_64.zip"
 ```
 
 ## MSIX 右键菜单扩展（可选）

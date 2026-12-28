@@ -38,7 +38,8 @@ bool setWindowTopmost(quintptr nativeWindow, bool topmost)
     {
         return false;
     }
-    const bool changed = mac::setWindowLevel(windowNumber, topmost ? 3 : 0);
+    const bool changed = topmost ? mac::setTopmostWindowLevel(windowNumber)
+                                 : mac::setWindowLevel(windowNumber, 0);
     if (topmost)
     {
         mac::raiseWindow(windowNumber);

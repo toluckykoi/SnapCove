@@ -19,6 +19,7 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -70,11 +71,26 @@ QVector<SnapCoveDisplayInfo> snapCoveDisplays()
         SnapCoveDisplayInfo info;
         info.id = ids[index];
         info.boundsDip = CGDisplayBounds(ids[index]);
-        const size_t pixelWidth = CGDisplayPixelsWide(ids[index]);
-        const CGFloat dipWidth = info.boundsDip.size.width;
-        info.scale = (dipWidth > 0.0 && pixelWidth > 0)
-                         ? CGFloat(pixelWidth) / dipWidth
-                         : CGFloat(1.0);
+        CGFloat scale = 0.0;
+        if (CGDisplayModeRef mode = CGDisplayCopyDisplayMode(ids[index])) {
+            const size_t pixelWidth = CGDisplayModeGetPixelWidth(mode);
+            const size_t pixelHeight = CGDisplayModeGetPixelHeight(mode);
+            CGDisplayModeRelease(mode);
+            const CGFloat dipWidth = info.boundsDip.size.width;
+            const CGFloat dipHeight = info.boundsDip.size.height;
+            if (dipWidth > 0.0 && dipHeight > 0.0 && pixelWidth > 0 && pixelHeight > 0) {
+                scale = std::max(CGFloat(pixelWidth) / dipWidth,
+                                 CGFloat(pixelHeight) / dipHeight);
+            }
+        }
+        if (scale <= 0.0) {
+            const size_t pixelWidth = CGDisplayPixelsWide(ids[index]);
+            const CGFloat dipWidth = info.boundsDip.size.width;
+            scale = (dipWidth > 0.0 && pixelWidth > 0)
+                        ? CGFloat(pixelWidth) / dipWidth
+                        : CGFloat(1.0);
+        }
+        info.scale = scale;
         displays.append(info);
     }
     return displays;
@@ -119,26 +135,24 @@ NSDictionary* snapCoveWindowDescription(CGWindowID windowId)
     if (windowId == 0) {
         return nil;
     }
-    CFNumberRef windowNumber = CFNumberCreate(nullptr, kCFNumberSInt32Type, &windowId);
-    if (!windowNumber) {
-        return nil;
-    }
-    const void* ids[1] = {windowNumber};
-    CFArrayRef idArray = CFArrayCreate(nullptr, ids, 1, &kCFTypeArrayCallBacks);
-    CFRelease(windowNumber);
-    if (!idArray) {
-        return nil;
-    }
-    CFArrayRef descriptions = CGWindowListCreateDescriptionFromArray(idArray);
-    CFRelease(idArray);
+    CFArrayRef descriptions =
+        CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, windowId);
     if (!descriptions) {
         return nil;
     }
     NSArray* array = (__bridge_transfer NSArray*)descriptions;
-    if (array.count == 0) {
-        return nil;
+    for (id entry in array) {
+        if (![entry isKindOfClass:[NSDictionary class]]) {
+            continue;
+        }
+        NSDictionary* description = (NSDictionary*)entry;
+        id number = description[(__bridge NSString*)kCGWindowNumber];
+        if ([number respondsToSelector:@selector(integerValue)]
+            && [number integerValue] == NSInteger(windowId)) {
+            return description;
+        }
     }
-    return array.firstObject;
+    return nil;
 }
 
 QString snapCoveStringValue(NSDictionary* description, CFStringRef key)
@@ -230,6 +244,33 @@ NSWindow* snapCoveWindowForNumber(quintptr number)
         return nil;
     }
     return [NSApp windowWithWindowNumber:NSInteger(number)];
+}
+
+bool gOverlayChromeGuardActive = false;
+NSMutableDictionary<NSNumber*, NSNumber*>* gOverlayPromotedWindowLevels = nil;
+NSMutableArray<id>* gOverlayWindowObservers = nil;
+
+void snapCovePromoteOverlayWindow(NSWindow* window)
+{
+    if (!gOverlayChromeGuardActive || !window) {
+        return;
+    }
+    const NSInteger level = window.level;
+    if (level >= overlayChromeWindowLevel || level == statusWindowLevel) {
+        return;
+    }
+    const NSInteger number = window.windowNumber;
+    if (number == 0) {
+        return;
+    }
+    if (!gOverlayPromotedWindowLevels) {
+        gOverlayPromotedWindowLevels = [NSMutableDictionary dictionary];
+    }
+    NSNumber* key = @(number);
+    if (!gOverlayPromotedWindowLevels[key]) {
+        gOverlayPromotedWindowLevels[key] = @(level);
+    }
+    [window setLevel:NSWindowLevel(overlayChromeWindowLevel)];
 }
 
 AXUIElementRef snapCoveAxWindowForPid(pid_t pid)
@@ -773,6 +814,88 @@ bool setWindowLevel(quintptr window, int level)
     }
     [own setLevel:NSWindowLevel(level)];
     return true;
+}
+
+void setOverlayChromeGuard(bool active)
+{
+    if (active == gOverlayChromeGuardActive) {
+        return;
+    }
+    gOverlayChromeGuardActive = active;
+    if (active) {
+        if (!gOverlayWindowObservers) {
+            gOverlayWindowObservers = [NSMutableArray array];
+        }
+        NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+        const NSArray<NSNotificationName>* keyNames = @[
+            NSWindowDidBecomeKeyNotification, NSWindowDidBecomeMainNotification
+        ];
+        for (NSNotificationName name in keyNames) {
+            id token = [center addObserverForName:name
+                                           object:nil
+                                            queue:nil
+                                       usingBlock:^(NSNotification* note) {
+                                           snapCovePromoteOverlayWindow(note.object);
+                                       }];
+            if (token) {
+                [gOverlayWindowObservers addObject:token];
+            }
+        }
+        id exposeToken = [center addObserverForName:NSWindowDidExposeNotification
+                                             object:nil
+                                              queue:nil
+                                         usingBlock:^(NSNotification* note) {
+                                             NSWindow* window = note.object;
+                                             if (![window isKindOfClass:[NSSavePanel class]]
+                                                 && ![window isKindOfClass:[NSColorPanel class]]) {
+                                                 return;
+                                             }
+                                             snapCovePromoteOverlayWindow(window);
+                                         }];
+        if (exposeToken) {
+            [gOverlayWindowObservers addObject:exposeToken];
+        }
+        return;
+    }
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+    for (id token in gOverlayWindowObservers) {
+        [center removeObserver:token];
+    }
+    [gOverlayWindowObservers removeAllObjects];
+    NSMutableDictionary<NSNumber*, NSNumber*>* promoted = gOverlayPromotedWindowLevels;
+    gOverlayPromotedWindowLevels = nil;
+    for (NSNumber* key in promoted) {
+        NSWindow* window = snapCoveWindowForNumber(quintptr(key.unsignedIntegerValue));
+        if (window && window.level == NSWindowLevel(overlayChromeWindowLevel)) {
+            [window setLevel:NSWindowLevel(promoted[key].intValue)];
+        }
+    }
+}
+
+int topmostWindowLevel()
+{
+    return gOverlayChromeGuardActive ? overlayChromeWindowLevel : floatingWindowLevel;
+}
+
+bool promoteOverlayWindow(quintptr windowNumber)
+{
+    if (!gOverlayChromeGuardActive) {
+        return false;
+    }
+    NSWindow* window = snapCoveWindowForNumber(windowNumber);
+    if (!window) {
+        return false;
+    }
+    snapCovePromoteOverlayWindow(window);
+    return true;
+}
+
+bool setTopmostWindowLevel(quintptr windowNumber)
+{
+    if (gOverlayChromeGuardActive) {
+        return promoteOverlayWindow(windowNumber);
+    }
+    return setWindowLevel(windowNumber, floatingWindowLevel);
 }
 
 bool setWindowSharingNone(quintptr window, bool excludeFromCapture)
