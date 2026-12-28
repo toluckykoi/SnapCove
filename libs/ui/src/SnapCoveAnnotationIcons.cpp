@@ -1195,6 +1195,28 @@ QPixmap snapCoveRenderAnnotationPixmap(const QString& name, const QColor& color,
         painter.setBrush(Qt::NoBrush);
         painter.setPen(pen);
     }
+    else if (name == QStringLiteral("aboutGithub"))
+    {
+        painter.drawEllipse(QRectF(3.6, 3.6, 16.8, 16.8));
+        QFont font;
+        font.setPixelSize(10);
+        font.setWeight(QFont::Bold);
+        QPainterPath glyph;
+        glyph.addText(0.0, 0.0, font, QStringLiteral("GH"));
+        const QRectF rawBounds = glyph.boundingRect();
+        const qreal maxWidth = 13.0;
+        const qreal scale = rawBounds.width() > maxWidth ? maxWidth / rawBounds.width() : 1.0;
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(color);
+        painter.save();
+        painter.translate(12.0 - rawBounds.center().x() * scale,
+                          12.0 - rawBounds.center().y() * scale);
+        painter.scale(scale, scale);
+        painter.drawPath(glyph);
+        painter.restore();
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(pen);
+    }
     else if (name == QStringLiteral("aboutFolder"))
     {
         QPainterPath folder;

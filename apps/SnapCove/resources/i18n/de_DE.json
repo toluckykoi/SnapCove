@@ -317,6 +317,7 @@
   "settings.about.components": "Drittanbieter-Komponenten",
   "settings.about.copyright": "© 2026 luckykoi",
   "settings.about.gitee": "Gitee-Seite",
+  "settings.about.github": "GitHub-Seite",
   "settings.about.licenseMissing": "Lizenztext fehlt.",
   "settings.about.licenses": "Open-Source-Lizenzen",
   "settings.about.licenseIntro": "SnapCove steht unter der Apache License 2.0, Copyright © 2026 luckykoi.\nQt %1 ist dynamisch unter LGPL-3.0 gelinkt; Qt und zugehörige Marken sind Eigentum von The Qt Company Ltd.",

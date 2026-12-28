@@ -317,6 +317,7 @@
   "settings.about.components": "타사 구성 요소",
   "settings.about.copyright": "© 2026 luckykoi",
   "settings.about.gitee": "Gitee 홈페이지",
+  "settings.about.github": "GitHub 홈페이지",
   "settings.about.licenseMissing": "라이선스 텍스트가 없습니다.",
   "settings.about.licenses": "오픈 소스 라이선스",
   "settings.about.licenseIntro": "SnapCove는 Apache License 2.0으로 배포되며, Copyright © 2026 luckykoi.\nQt %1은 LGPL-3.0에 따라 동적 링크됩니다. Qt 및 관련 상표는 The Qt Company Ltd.의 소유입니다.",

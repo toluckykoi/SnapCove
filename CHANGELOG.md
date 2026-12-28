@@ -2,6 +2,14 @@
 
 本文件记录 SnapCove 的重要变更。
 
+## [1.0.4] - 2026-12-28
+
+### 新增
+- 关于页：在 Gitee 主页按钮旁新增「GitHub 主页」按钮，点击打开 <https://github.com/toluckykoi/SnapCove>；新增 `aboutGithub` 圆形 GH 字标图标与 7 种语言文案（`settings.about.github`）。
+
+### 变更
+- 版本号由 1.0.3 升级为 1.0.4。
+
 ## [1.0.3] - 2026-12-28
 
 ### 修复

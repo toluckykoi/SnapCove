@@ -562,6 +562,20 @@ QString snapCoveSettingsStyleSheet(const SnapCoveUiTheme& theme)
         "  border-color: @ACCENT_TINT_STRONG@;"
         "}"
         "QPushButton#snapCoveAboutGiteeButton:pressed { background: @ACCENT_TINT_STRONG@; }"
+        "QPushButton#snapCoveAboutGithubButton {"
+        "  background: @INPUT@;"
+        "  border: 1px solid @BORDER@;"
+        "  border-radius: 7px;"
+        "  padding: 0 12px;"
+        "  color: @ACCENT@;"
+        "  font-size: 12px;"
+        "  font-weight: 600;"
+        "}"
+        "QPushButton#snapCoveAboutGithubButton:hover {"
+        "  background: @ACCENT_TINT@;"
+        "  border-color: @ACCENT_TINT_STRONG@;"
+        "}"
+        "QPushButton#snapCoveAboutGithubButton:pressed { background: @ACCENT_TINT_STRONG@; }"
         "QLabel#snapCoveAboutSectionTitle {"
         "  color: @MUTED@;"
         "  font-size: 13px;"
@@ -2682,6 +2696,12 @@ QWidget* SnapCoveSettingsDialog::snapCoveCreateAboutPage()
     giteeButton->setIcon(snapCoveAnnotationIcon(QStringLiteral("aboutGitee"), accent, 16));
     giteeButton->setIconSize(QSize(16, 16));
 
+    auto* githubButton = makeButton(
+        snapCoveText(QStringLiteral("settings.about.github"), QStringLiteral("GitHub 主页")),
+        QStringLiteral("snapCoveAboutGithubButton"));
+    githubButton->setIcon(snapCoveAnnotationIcon(QStringLiteral("aboutGithub"), accent, 16));
+    githubButton->setIconSize(QSize(16, 16));
+
     auto* dataButton = makeButton(
         snapCoveText(QStringLiteral("settings.about.openData"), QStringLiteral("打开数据目录")),
         QStringLiteral("snapCoveAboutOutlineButton"));
@@ -2698,6 +2718,7 @@ QWidget* SnapCoveSettingsDialog::snapCoveCreateAboutPage()
 
     actionRow->addWidget(checkUpdate);
     actionRow->addWidget(giteeButton);
+    actionRow->addWidget(githubButton);
     actionRow->addWidget(dataButton);
     actionRow->addWidget(exportButton);
     actionRow->addStretch(1);
@@ -2906,6 +2927,12 @@ QWidget* SnapCoveSettingsDialog::snapCoveCreateAboutPage()
             []
             {
                 QDesktopServices::openUrl(QUrl(QStringLiteral("https://gitee.com/snapcove")));
+            });
+    connect(githubButton, &QPushButton::clicked, this,
+            []
+            {
+                QDesktopServices::openUrl(
+                    QUrl(QStringLiteral("https://github.com/toluckykoi/SnapCove")));
             });
     connect(dataButton, &QPushButton::clicked, this,
             [] { QDesktopServices::openUrl(QUrl::fromLocalFile(SnapCoveAppPaths::dataDir())); });
@@ -3426,6 +3453,11 @@ void SnapCoveSettingsDialog::snapCoveRefreshIconButtons()
             if (button->objectName() == QLatin1String("snapCoveAboutGiteeButton"))
             {
                 button->setIcon(snapCoveAnnotationIcon(QStringLiteral("aboutGitee"), aboutAccent, 16));
+                button->setIconSize(QSize(16, 16));
+            }
+            else if (button->objectName() == QLatin1String("snapCoveAboutGithubButton"))
+            {
+                button->setIcon(snapCoveAnnotationIcon(QStringLiteral("aboutGithub"), aboutAccent, 16));
                 button->setIconSize(QSize(16, 16));
             }
             else if (button->objectName() == QLatin1String("snapCoveAboutOutlineButton"))

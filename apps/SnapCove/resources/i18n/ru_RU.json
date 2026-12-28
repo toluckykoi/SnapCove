@@ -317,6 +317,7 @@
   "settings.about.components": "Сторонние компоненты",
   "settings.about.copyright": "© 2026 luckykoi",
   "settings.about.gitee": "Профиль на Gitee",
+  "settings.about.github": "Профиль на GitHub",
   "settings.about.licenseMissing": "Текст лицензии отсутствует.",
   "settings.about.licenses": "Лицензии с открытым исходным кодом",
   "settings.about.licenseIntro": "SnapCove распространяется под лицензией Apache License 2.0, Copyright © 2026 luckykoi.\nQt %1 динамически связан по лицензии LGPL-3.0; Qt и связанные товарные знаки принадлежат The Qt Company Ltd.",

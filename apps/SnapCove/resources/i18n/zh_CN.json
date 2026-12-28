@@ -317,6 +317,7 @@
   "settings.about.components": "第三方组件",
   "settings.about.copyright": "© 2026 luckykoi",
   "settings.about.gitee": "Gitee 主页",
+  "settings.about.github": "GitHub 主页",
   "settings.about.licenseMissing": "许可证文本缺失。",
   "settings.about.licenses": "开源许可",
   "settings.about.licenseIntro": "SnapCove 以 Apache License 2.0 发布，Copyright © 2026 luckykoi。\nQt %1 以 LGPL-3.0 动态链接；Qt 及其相关商标归 The Qt Company Ltd. 所有。",
