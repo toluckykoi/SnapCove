@@ -101,6 +101,7 @@ class SnapCoveQuickPasteWindow final : public QWidget
     void snapCoveReloadClips(bool preserveSelection);
     void snapCoveUpdatePreview();
     void snapCoveUpdateStatus();
+    void snapCoveUpdateListFade();
     void snapCovePasteSelected(SnapCoveClipboardPasteMode mode);
     void snapCoveCopySelected();
     void snapCoveDeleteSelected();

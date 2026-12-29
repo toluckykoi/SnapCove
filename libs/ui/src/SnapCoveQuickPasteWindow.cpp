@@ -882,7 +882,7 @@ void SnapCoveQuickPasteWindow::snapCoveBuildUi()
 
     auto* clipsPanel = new QWidget(card);
     auto* clipsLayout = new QVBoxLayout(clipsPanel);
-    clipsLayout->setContentsMargins(0, 0, 0, 0);
+    clipsLayout->setContentsMargins(0, 0, 0, 4);
     clipsLayout->setSpacing(4);
     snapCoveClips_ = new QListWidget(clipsPanel);
     snapCoveClips_->setObjectName(QStringLiteral("quickPasteList"));
@@ -898,6 +898,15 @@ void SnapCoveQuickPasteWindow::snapCoveBuildUi()
     snapCoveListFade_ = new SnapCoveListFade(snapCoveClips_->viewport());
     snapCoveClips_->viewport()->installEventFilter(this);
     snapCoveListFade_->raise();
+    if (QScrollBar* bar = snapCoveClips_->verticalScrollBar())
+    {
+        connect(bar, &QScrollBar::valueChanged, this, [this] { snapCoveUpdateListFade(); });
+        connect(bar, &QScrollBar::rangeChanged, this, [this] { snapCoveUpdateListFade(); });
+    }
+    connect(snapCoveClips_, &QListWidget::currentItemChanged, this,
+            [this] { snapCoveUpdateListFade(); });
+    connect(snapCoveClips_, &QListWidget::itemSelectionChanged, this,
+            [this] { snapCoveUpdateListFade(); });
 
     auto* previewPanel = new QWidget(card);
     previewPanel->setObjectName(QStringLiteral("quickPastePreviewPanel"));
@@ -1221,9 +1230,7 @@ void SnapCoveQuickPasteWindow::snapCoveApplyTheme()
         {
 
             fade->snapCoveSetColor(theme.background);
-            fade->setGeometry(0, snapCoveClips_->viewport()->height() - 14,
-                              snapCoveClips_->viewport()->width(), 14);
-            fade->raise();
+            snapCoveUpdateListFade();
         }
     }
 
@@ -1496,6 +1503,7 @@ void SnapCoveQuickPasteWindow::snapCoveReloadClips(bool preserveSelection)
 
     snapCoveUpdatePreview();
     snapCoveUpdateStatus();
+    snapCoveUpdateListFade();
     snapCoveClips_->viewport()->update();
 }
 
@@ -1628,6 +1636,50 @@ void SnapCoveQuickPasteWindow::snapCoveUpdateStatus()
         snapCoveText(QStringLiteral("clipboard.status"), QStringLiteral("显示 %1 条 · 共 %2 条"))
             .arg(snapCoveClips_ ? snapCoveClips_->count() : 0)
             .arg(total));
+}
+
+void SnapCoveQuickPasteWindow::snapCoveUpdateListFade()
+{
+    auto* fade = dynamic_cast<SnapCoveListFade*>(snapCoveListFade_);
+    if (!fade || !snapCoveClips_)
+    {
+        return;
+    }
+    QWidget* viewport = snapCoveClips_->viewport();
+    const int viewportWidth = viewport->width();
+    const int viewportHeight = viewport->height();
+    if (viewportWidth <= 0 || viewportHeight <= 0)
+    {
+        fade->hide();
+        return;
+    }
+
+    // 渐隐只覆盖被视口截断的最末一条可见内容的可见部分，避免遮挡完整行、
+    // 选中高亮；列表已到底或最末一条完整可见时隐藏。
+    QListWidgetItem* clipped = snapCoveClips_->itemAt(QPoint(1, viewportHeight - 1));
+    if (!clipped)
+    {
+        fade->hide();
+        return;
+    }
+    const QRect rect = snapCoveClips_->visualItemRect(clipped);
+    if (rect.isNull() || rect.top() >= viewportHeight || rect.bottom() < viewportHeight ||
+        clipped->isSelected() || clipped == snapCoveClips_->currentItem())
+    {
+        fade->hide();
+        return;
+    }
+    constexpr int kMaxFadeHeight = 14;
+    const int top = std::max(rect.top(), viewportHeight - kMaxFadeHeight);
+    const int height = viewportHeight - top;
+    if (height <= 0)
+    {
+        fade->hide();
+        return;
+    }
+    fade->setGeometry(0, top, viewportWidth, height);
+    fade->raise();
+    fade->show();
 }
 
 QListWidgetItem* SnapCoveQuickPasteWindow::snapCoveCurrentItem() const
@@ -3999,10 +4051,7 @@ bool SnapCoveQuickPasteWindow::eventFilter(QObject* watched, QEvent* event)
     if (snapCoveListFade_ && snapCoveClips_ && watched == snapCoveClips_->viewport() && event &&
         event->type() == QEvent::Resize)
     {
-        const QSize viewportSize = snapCoveClips_->viewport()->size();
-        snapCoveListFade_->setGeometry(0, qMax(0, viewportSize.height() - 14), viewportSize.width(),
-                                       14);
-        snapCoveListFade_->raise();
+        snapCoveUpdateListFade();
     }
 
     if (watched == snapCoveSearch_ && event && event->type() == QEvent::KeyPress)
