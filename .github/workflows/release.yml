@@ -499,6 +499,18 @@ jobs:
           fi
           echo "notes=$GITHUB_WORKSPACE/RELEASE_NOTES.md" >> "$GITHUB_OUTPUT"
 
+      - name: 生成 SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd artifacts
+          # 仅收录安装包（不区分大小写匹配 snapcove*，兼顾 SnapCove-* 与 Debian 包名 snapcove_*），排除 SHA256SUMS.txt 自身；按文件名排序，输出标准 sha256sum 格式「<hash>  <filename>」
+          find . -maxdepth 1 -type f -iname 'snapcove*' -printf '%f\0' \
+            | LC_ALL=C sort -z \
+            | xargs -0 -r sha256sum > SHA256SUMS.txt
+          test -s SHA256SUMS.txt
+          echo "已生成 $(pwd)/SHA256SUMS.txt，共 $(wc -l < SHA256SUMS.txt) 个文件："
+          cat SHA256SUMS.txt
+
       - name: 创建 Release 并上传产物
         env:
           GH_TOKEN: ${{ github.token }}
