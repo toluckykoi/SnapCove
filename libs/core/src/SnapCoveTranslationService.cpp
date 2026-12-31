@@ -9,6 +9,7 @@
 #include <snapcove/SnapCoveLog.h>
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -221,15 +222,35 @@ bool SnapCoveTranslationService::snapCoveInstallQtTranslator(const QString& lang
         candidates.append(QStringLiteral("qt_%1").arg(baseLanguage));
     }
 
-    const QString directory = QLibraryInfo::path(QLibraryInfo::TranslationsPath);
-    for (const QString& candidate : candidates)
+    QStringList directories;
+    const QString translationsPath = QLibraryInfo::path(QLibraryInfo::TranslationsPath);
+    if (!translationsPath.isEmpty())
     {
-        auto translator = std::make_unique<QTranslator>();
-        if (translator->load(candidate, directory))
+        directories.append(translationsPath);
+    }
+    const QString applicationDir = QCoreApplication::applicationDirPath();
+    if (!applicationDir.isEmpty())
+    {
+        // 打包后 Qt 翻译可能位于可执行文件的相对目录（qt.conf 缺失或布局差异时兜底）
+        directories.append(QDir(applicationDir).filePath(QStringLiteral("translations")));
+        directories.append(
+            QDir(applicationDir).filePath(QStringLiteral("../translations")));
+        directories.append(
+            QDir(applicationDir).filePath(QStringLiteral("../Resources/translations")));
+    }
+    directories.removeDuplicates();
+
+    for (const QString& directory : directories)
+    {
+        for (const QString& candidate : candidates)
         {
-            QCoreApplication::installTranslator(translator.get());
-            snapCoveQtTranslator_ = std::move(translator);
-            return true;
+            auto translator = std::make_unique<QTranslator>();
+            if (translator->load(candidate, directory))
+            {
+                QCoreApplication::installTranslator(translator.get());
+                snapCoveQtTranslator_ = std::move(translator);
+                return true;
+            }
         }
     }
 

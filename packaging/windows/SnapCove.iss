@@ -10,10 +10,23 @@
 
 
 #define MyAppName "SnapCove"
-#define MyAppVersion "1.0.9"
+#define MyAppVersion "1.0.10"
 #define MyAppPublisher "SnapCove"
 #define MyAppExeName "SnapCove.exe"
 #define MyAppAssocName "SnapCove"
+
+; Qt 标准控件翻译（未合并的 qtbase_*.qm）。布局与 apps/SnapCove/CMakeLists.txt 的
+; CPack 安装一致（Windows: bin/translations；Inno 的 exe 在 {app}，故放 {app}\translations），
+; 供 SnapCoveTranslationService 按 applicationDirPath/translations 查找。
+; 源目录取 QT_ROOT\translations（先执行 scripts\env-windows.ps1 或手动设置 QT_ROOT）。
+#define SnapCoveQtRoot GetEnv("QT_ROOT")
+#if SnapCoveQtRoot == ""
+#error "未设置 QT_ROOT，无法打包 Qt 翻译（请先执行 . .\scripts\env-windows.ps1 或设置 QT_ROOT 指向 Qt 安装目录）"
+#endif
+#define SnapCoveQtTranslations SnapCoveQtRoot + "\translations"
+#if !FileExists(SnapCoveQtTranslations + "\qtbase_zh_CN.qm")
+#error "QT_ROOT\translations 下未找到 qtbase_zh_CN.qm，无法打包 Qt 翻译（请确认安装了 qttranslations）"
+#endif
 
 [Setup]
 
@@ -66,6 +79,13 @@ Source: "..\..\build\ninja-release\bin\SnapCove.exe"; DestDir: "{app}"; Flags: i
 Source: "..\..\build\ninja-release\bin\models\rapidocr\*"; DestDir: "{app}\models\rapidocr"; Flags: ignoreversion recursesubdirs
 
 Source: "..\..\build\ninja-release\bin\*.dll"; DestDir: "{app}"; Flags: ignoreversion; Excludes: "opencv_world*d.dll"
+
+Source: "{#SnapCoveQtTranslations}\qtbase_zh_CN.qm"; DestDir: "{app}\translations"; Flags: ignoreversion
+Source: "{#SnapCoveQtTranslations}\qtbase_zh_TW.qm"; DestDir: "{app}\translations"; Flags: ignoreversion
+Source: "{#SnapCoveQtTranslations}\qtbase_ja.qm"; DestDir: "{app}\translations"; Flags: ignoreversion
+Source: "{#SnapCoveQtTranslations}\qtbase_ko.qm"; DestDir: "{app}\translations"; Flags: ignoreversion
+Source: "{#SnapCoveQtTranslations}\qtbase_ru.qm"; DestDir: "{app}\translations"; Flags: ignoreversion
+Source: "{#SnapCoveQtTranslations}\qtbase_de.qm"; DestDir: "{app}\translations"; Flags: ignoreversion
 
 Source: "..\..\build\ninja-release\bin\platforms\*"; DestDir: "{app}\platforms"; Flags: ignoreversion recursesubdirs; Excludes: "*d.dll *.pdb"
 Source: "..\..\build\ninja-release\bin\styles\*"; DestDir: "{app}\styles"; Flags: ignoreversion recursesubdirs; Excludes: "*d.dll *.pdb"

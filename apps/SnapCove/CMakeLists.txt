@@ -220,6 +220,49 @@ qt_generate_deploy_app_script(
     NO_UNSUPPORTED_PLATFORM_ERROR)
 install(SCRIPT ${snapcove_deploy_script})
 
+# Qt 部署脚本会把 qtbase_*.qm 与 qt_*.qm 合并为 qt_<locale>.qm（含跨 catalog 依赖），
+# QTranslator 加载这种合并文件会因依赖缺失返回 false，导致 QLineEdit/QTextEdit 等标准
+# 右键菜单始终英文。这里随包携带未合并的 qtbase_*.qm，供 SnapCoveTranslationService 直接加载。
+set(_snapCoveQtTranslationsDir "")
+if(QT6_INSTALL_TRANSLATIONS)
+    if(IS_ABSOLUTE "${QT6_INSTALL_TRANSLATIONS}")
+        set(_snapCoveQtTranslationsDir "${QT6_INSTALL_TRANSLATIONS}")
+    elseif(QT6_INSTALL_PREFIX)
+        get_filename_component(_snapCoveQtTranslationsDir
+            "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_TRANSLATIONS}" ABSOLUTE)
+    endif()
+endif()
+if(NOT _snapCoveQtTranslationsDir AND Qt6_DIR)
+    get_filename_component(_snapCoveQtPrefix "${Qt6_DIR}/../../.." ABSOLUTE)
+    set(_snapCoveQtTranslationsDir "${_snapCoveQtPrefix}/translations")
+endif()
+if(_snapCoveQtTranslationsDir AND EXISTS "${_snapCoveQtTranslationsDir}")
+    set(_snapCoveQtBaseTranslationFiles "")
+    foreach(_locale zh_CN zh_TW ja ko ru de)
+        set(_qm "${_snapCoveQtTranslationsDir}/qtbase_${_locale}.qm")
+        if(EXISTS "${_qm}")
+            list(APPEND _snapCoveQtBaseTranslationFiles "${_qm}")
+        else()
+            message(WARNING "SnapCove: 未找到 Qt 翻译文件 ${_qm}")
+        endif()
+    endforeach()
+    if(_snapCoveQtBaseTranslationFiles)
+        if(APPLE)
+            set(_snapCoveQtTranslationsDest "SnapCove.app/Contents/Resources/translations")
+        elseif(WIN32)
+            set(_snapCoveQtTranslationsDest "bin/translations")
+        else()
+            set(_snapCoveQtTranslationsDest "translations")
+        endif()
+        install(FILES ${_snapCoveQtBaseTranslationFiles}
+            DESTINATION "${_snapCoveQtTranslationsDest}")
+    endif()
+else()
+    message(WARNING
+        "SnapCove: 未找到 Qt 翻译目录（QT6_INSTALL_TRANSLATIONS=${QT6_INSTALL_TRANSLATIONS}），"
+        "标准控件右键菜单可能无法跟随界面语言。")
+endif()
+
 
 if(UNIX AND NOT APPLE)
     set(_snapCoveQtPluginsDir "")

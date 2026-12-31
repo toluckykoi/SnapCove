@@ -106,11 +106,11 @@ build/linux-release/bin/SnapCove                      # Linux 主程序（正式
 build/linux-release/bin/tests/*                       # Linux 单元测试与基准（仅 --test）
 build/linux-release/bin/SnapCoveLongShotTarget        # 长截图滚动目标（仅 --test）
 build/linux-release/bin/tools/snapcove_ocr_probe      # OCR 调试工具（仅 --test）
-build/linux-release/SnapCove-1.0.9-Linux-x86_64.tar.gz    # scripts/package-linux.sh（TGZ）
-build/linux-release/SnapCove-1.0.9-Linux-x86_64.deb       # scripts/package-linux.sh（需 dpkg-deb）
-build/linux-release/SnapCove-1.0.9-Linux-x86_64.rpm       # scripts/package-linux.sh（需 rpmbuild）
-build/linux-release/SnapCove-1.0.9-Linux-x86_64.AppImage  # scripts/package-linux.sh（需 appimagetool）
-build/linux-release/snapcove_1.0.9-1_amd64.deb            # 星火商店投稿副本（与原 deb 内容一致，仅文件名不同）
+build/linux-release/SnapCove-1.0.10-Linux-x86_64.tar.gz    # scripts/package-linux.sh（TGZ）
+build/linux-release/SnapCove-1.0.10-Linux-x86_64.deb       # scripts/package-linux.sh（需 dpkg-deb）
+build/linux-release/SnapCove-1.0.10-Linux-x86_64.rpm       # scripts/package-linux.sh（需 rpmbuild）
+build/linux-release/SnapCove-1.0.10-Linux-x86_64.AppImage  # scripts/package-linux.sh（需 appimagetool）
+build/linux-release/snapcove_1.0.10-1_amd64.deb            # 星火商店投稿副本（与原 deb 内容一致，仅文件名不同）
 ```
 
 ### 构建要点
@@ -120,6 +120,7 @@ build/linux-release/snapcove_1.0.9-1_amd64.deb            # 星火商店投稿�
 - 构建会把 OpenCV 固定到 `third_party/linux/opencv/lib/cmake/opencv4`，并把 FFmpeg / OpenCV 的 `.so` 写入构建产物的 RUNPATH；安装时复制到 `lib/`，以 `$ORIGIN/../lib` 定位。
 - 如需重新生成 Linux 依赖，运行 `scripts/build-linux-deps.sh`（无系统 nasm 时会在缓存目录自行构建，启用 x264/FFmpeg 汇编优化），产物写入 `third_party/linux`，版本记录在 `BUILD-INFO.txt`。
 - 缺少当前平台内置依赖时配置会直接报错；可 `-DSNAPCOVE_WITH_OPENCV=OFF` 改用纯 Qt 匹配器。
+- 安装时除 Qt 部署脚本生成的合并 `qt_<locale>.qm` 外，还会复制未合并的 `qtbase_<locale>.qm` 到运行目录的 `translations/`（Windows 为 `bin/translations/`，macOS 为 `SnapCove.app/Contents/Resources/translations/`），用于标准控件右键菜单跟随界面语言；请确保构建机 Qt 安装了 `qttranslations` 模块。
 - Linux 安装前缀默认为 `/opt/snapcove`：主程序位于 `/opt/snapcove/bin/SnapCove`，Qt 运行库与插件位于 `/opt/snapcove/lib`、`/opt/snapcove/plugins`，图标位于 `/opt/snapcove/share/icons`。桌面菜单入口写入当前用户的 `~/.local/share/applications/snapcove.desktop`，卸载时由 `postrm` 清理；无法识别登录用户时可运行 `/opt/snapcove/bin/snapcove-desktop-entry install`，`remove` 可删除。可用 `SNAPCOVE_INSTALL_PREFIX` 或 `-DCMAKE_INSTALL_PREFIX` 覆盖前缀。
 - `scripts/package-linux.sh` 可生成 TGZ / DEB / RPM，并在存在 `appimagetool` 时生成 AppImage；缺少 `dpkg-deb`、`rpmbuild` 或 `appimagetool` 时只跳过对应格式。DEB/RPM 会打包 `/opt/snapcove` 内容、desktop 模板与 `snapcove-desktop-entry`；AppImage 自包含在 `AppDir/opt/snapcove`，通过根目录 `AppRun` 启动。
 - Linux 打包工具：DEB 需要 `dpkg-deb`（Ubuntu 自带），RPM 需要 `rpmbuild`（Ubuntu/Debian 安装 `rpm`，Fedora/RHEL 安装 `rpm-build`），AppImage 需要 `appimagetool`（可用 `APPIMAGETOOL=/path/to/appimagetool` 指定）。
@@ -172,8 +173,8 @@ cd SnapCove
 build/ninja-release/bin/SnapCove.exe                    # Windows 主程序（正式构建 / -Package）
 build/ninja-release/bin/tests/*.exe                     # Windows 单元测试与基准（仅 -Test）
 build/ninja-release/bin/SnapCoveLongShotTarget.exe      # 长截图滚动目标（仅 -Test）
-build/ninja-release/SnapCove-1.0.9-Windows-x86_64.exe   # -Package（NSIS 安装包）
-build/ninja-release/SnapCove-1.0.9-Windows-x86_64.zip   # -Package（便携 ZIP）
+build/ninja-release/SnapCove-1.0.10-Windows-x86_64.exe   # -Package（NSIS 安装包）
+build/ninja-release/SnapCove-1.0.10-Windows-x86_64.zip   # -Package（便携 ZIP）
 ```
 
 ### 构建要点

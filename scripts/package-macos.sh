@@ -143,52 +143,86 @@ sign_bundle() {
     codesign --verify --deep --strict --verbose=2 "$bundle"
 }
 
-resign_dmg() {
+extract_app_from_dmg() {
     local dmg="$1"
+    local dest_dir="$2"
     if [[ ! -f "$dmg" ]]; then
         echo "错误：找不到 DMG：$dmg" >&2
         exit 1
     fi
     local work
     work="$(mktemp -d)"
-    trap 'rm -rf "$work"' RETURN
-
-    echo "==> 挂载 $dmg 以取出 .app"
     local mount="$work/mnt"
     mkdir -p "$mount"
+
+    echo "==> 挂载 $dmg 以取出 .app" >&2
     hdiutil attach "$dmg" -mountpoint "$mount" -nobrowse -quiet
     local app
     app="$(find "$mount" -maxdepth 1 -name "*.app" -print -quit)"
-    local app_name
     if [[ -z "$app" ]]; then
         hdiutil detach "$mount" -quiet || true
         rm -rf "$work"
         echo "错误：DMG 内没有 .app：$dmg" >&2
         exit 1
     fi
+    local app_name
     app_name="$(basename "$app")"
+    mkdir -p "$dest_dir"
+    rm -rf "$dest_dir/$app_name"
+    cp -R "$app" "$dest_dir/"
+    hdiutil detach "$mount" -quiet
+    rm -rf "$work"
+    printf '%s\n' "$dest_dir/$app_name"
+}
 
-    # 已签名 .app 必须保留在临时目录之外：resign_dmg 返回时 RETURN trap 会清理 $work。
+# 统一生成带拖拽安装布局的 DMG：卷根只有 SnapCove.app 与 /Applications 快捷方式。
+# 不依赖 Finder/AppleScript，CI 无界面环境同样稳定生效。
+create_install_dmg() {
+    local app_path="$1"
+    local dmg="$2"
+    if [[ ! -d "$app_path" ]]; then
+        echo "错误：找不到 .app：$app_path" >&2
+        exit 1
+    fi
+    local staging
+    staging="$(mktemp -d)"
+    cp -R "$app_path" "$staging/"
+    ln -s /Applications "$staging/Applications"
+    rm -f "$dmg"
+    echo "==> 生成 DMG 安装布局（$(basename "$app_path") + Applications 快捷方式）：$dmg"
+    if ! hdiutil create -volname "SnapCove" -srcfolder "$staging" -ov -format UDZO \
+        -fs HFS+ "$dmg" >/dev/null; then
+        rm -rf "$staging"
+        echo "错误：hdiutil 生成 DMG 失败：$dmg" >&2
+        exit 1
+    fi
+    rm -rf "$staging"
+    if [[ ! -s "$dmg" ]]; then
+        echo "错误：DMG 生成失败：$dmg" >&2
+        exit 1
+    fi
+}
+
+resign_dmg() {
+    local dmg="$1"
+    if [[ ! -f "$dmg" ]]; then
+        echo "错误：找不到 DMG：$dmg" >&2
+        exit 1
+    fi
+
+    # 已签名 .app 必须保留在临时目录之外：extract_app_from_dmg 只负责挂载并拷出。
     rm -rf "$SIGNED_APP_DIR"
     mkdir -p "$SIGNED_APP_DIR"
-    cp -R "$app" "$SIGNED_APP_DIR/"
-    SIGNED_APP_PATH="$SIGNED_APP_DIR/$app_name"
-    hdiutil detach "$mount" -quiet
+    SIGNED_APP_PATH="$(extract_app_from_dmg "$dmg" "$SIGNED_APP_DIR")"
 
     sign_bundle "$SIGNED_APP_PATH"
 
-    echo "==> 重新生成 DMG"
-    rm -f "$dmg"
-    local staging="$work/staging"
-    mkdir -p "$staging"
-    cp -R "$SIGNED_APP_PATH" "$staging/"
-    ln -s /Applications "$staging/Applications"
-    hdiutil create -volname "SnapCove" -srcfolder "$staging" -ov -format UDZO \
-        -fs HFS+ "$dmg" >/dev/null
+    echo "==> 重新生成 DMG（已签名）"
+    create_install_dmg "$SIGNED_APP_PATH" "$dmg"
 
     echo "==> 重新生成 TGZ（含已签名 .app）"
     local tgz="$BUILD_DIR/SnapCove-$VERSION-macOS-$ARCH_TAG.tar.gz"
-    ( cd "$SIGNED_APP_DIR" && tar czf "$tgz" "$app_name" )
+    ( cd "$SIGNED_APP_DIR" && tar czf "$tgz" "$(basename "$SIGNED_APP_PATH")" )
 
     if [[ "$DO_NOTARIZE" == "1" ]]; then
         echo "==> 提交公证（notarytool）"
@@ -211,6 +245,12 @@ if [[ "$DO_SIGN" == "1" ]]; then
     SIGNED_APP="$SIGNED_APP_PATH"
 else
     echo "提示：未签名（--sign 可用 SNAPCOVE_CODESIGN_IDENTITY 签名，--notarize 追加公证）。"
+    # 未签名路径不能直接交付 CPack 的原始 DMG：必须同样用 stage 重建，
+    # 保证包含 SnapCove.app + Applications 快捷方式的拖拽安装布局。
+    UNSIGNED_STAGE="$(mktemp -d)"
+    UNSIGNED_APP="$(extract_app_from_dmg "$DMG_PATH" "$UNSIGNED_STAGE")"
+    create_install_dmg "$UNSIGNED_APP" "$DMG_PATH"
+    rm -rf "$UNSIGNED_STAGE"
 fi
 
 # 生成 .pkg 安装包：优先使用已签名 .app（若本轮签名过），否则使用构建产物。

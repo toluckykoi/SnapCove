@@ -20,7 +20,8 @@
      ```powershell
      & "$env:QT_ROOT\bin\windeployqt.exe" build\ninja-release\bin\SnapCove.exe
      ```
-3. 图标位于 `packaging/branding/windows/SnapCove.ico`
+3. 设置 `QT_ROOT` 指向 Qt 安装目录（与构建一致，例如先执行 `. .\scripts\env-windows.ps1`）；`SnapCove.iss` 会从 `$env:QT_ROOT\translations` 取出 6 个 `qtbase_*.qm`（zh_CN/zh_TW/ja/ko/ru/de）安装到 `{app}\translations`，否则 ISCC 编译会直接报错
+4. 图标位于 `packaging/branding/windows/SnapCove.ico`
 
 ## 生成安装包
 
@@ -28,17 +29,17 @@
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging/windows/SnapCove.iss
 ```
 
-产物输出到 `build/packages/SnapCove-1.0.9-Windows-x86_64.exe`。
+产物输出到 `build/packages/SnapCove-1.0.10-Windows-x86_64.exe`。
 
 ## 生成 ZIP 绿色版（用于升级）
 
 ```powershell
-Compress-Archive -Path build\ninja-release\bin\* -DestinationPath build\packages\SnapCove-1.0.9-Windows-x86_64.zip
+Compress-Archive -Path build\ninja-release\bin\* -DestinationPath build\packages\SnapCove-1.0.10-Windows-x86_64.zip
 ```
 
 升级时运行：
 ```bat
-upgrade-zip.bat "%LOCALAPPDATA%\Programs\SnapCove" "SnapCove-1.0.9-Windows-x86_64.zip"
+upgrade-zip.bat "%LOCALAPPDATA%\Programs\SnapCove" "SnapCove-1.0.10-Windows-x86_64.zip"
 ```
 
 ## MSIX 右键菜单扩展（可选）

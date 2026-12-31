@@ -6,9 +6,12 @@
 
 #include <snapcove/SnapCoveTranslationService.h>
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLibraryInfo>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSignalSpy>
@@ -63,6 +66,7 @@ class TestTranslation : public QObject
     void rejectsUnsupportedLanguage();
     void dictionariesShareKeysAndPlaceholders();
     void looksUpEveryKeyInEveryLanguage();
+    void translatesQtStandardWidgetStrings();
 };
 
 void TestTranslation::loadsAllSupportedLanguages()
@@ -197,6 +201,45 @@ void TestTranslation::looksUpEveryKeyInEveryLanguage()
                      qPrintable(QStringLiteral("%1 缺少可读翻译: %2").arg(code, key)));
         }
     }
+}
+
+void TestTranslation::translatesQtStandardWidgetStrings()
+{
+    const QString translationsDir = QLibraryInfo::path(QLibraryInfo::TranslationsPath);
+    if (!QFileInfo::exists(
+            QDir(translationsDir).filePath(QStringLiteral("qtbase_zh_CN.qm"))))
+    {
+        QSKIP("Qt 未安装 qtbase_zh_CN.qm，跳过标准控件翻译测试");
+    }
+
+    SnapCoveTranslationService service;
+    QVERIFY(service.initialize(QStringLiteral("zh_CN"), nullptr));
+    const QString undo = QCoreApplication::translate("QLineEdit", "&Undo");
+    const QString selectAll = QCoreApplication::translate("QLineEdit", "Select All");
+    QVERIFY2(undo.contains(QStringLiteral("撤消")), qPrintable(undo));
+    QVERIFY2(selectAll.contains(QStringLiteral("全选")), qPrintable(selectAll));
+
+    const QVector<QPair<QString, QString>> others{
+        {QStringLiteral("zh_TW"), QStringLiteral("qtbase_zh_TW.qm")},
+        {QStringLiteral("ja_JP"), QStringLiteral("qtbase_ja.qm")},
+        {QStringLiteral("ko_KR"), QStringLiteral("qtbase_ko.qm")},
+        {QStringLiteral("ru_RU"), QStringLiteral("qtbase_ru.qm")},
+        {QStringLiteral("de_DE"), QStringLiteral("qtbase_de.qm")}};
+    for (const auto& item : others)
+    {
+        if (!QFileInfo::exists(
+                QDir(translationsDir).filePath(item.second)))
+        {
+            continue;
+        }
+        QVERIFY2(service.setLanguage(item.first), qPrintable(item.first));
+        const QString translated = QCoreApplication::translate("QLineEdit", "&Undo");
+        QVERIFY2(translated != QStringLiteral("&Undo"),
+                 qPrintable(item.first + QStringLiteral(": ") + translated));
+    }
+
+    QVERIFY(service.setLanguage(QStringLiteral("en_US")));
+    QCOMPARE(QCoreApplication::translate("QLineEdit", "&Undo"), QStringLiteral("&Undo"));
 }
 
 QTEST_GUILESS_MAIN(TestTranslation)
