@@ -96,9 +96,6 @@ QVector<SnapCoveConfigItemSchema> snapCoveTranslateWindowSchema()
         snapCoveTranslateTestItem(QString::fromLatin1(translateconfig::Provider),
                                   SnapCoveConfigType::String, QStringLiteral("youdao"),
                                   QStringLiteral("translate")),
-        snapCoveTranslateTestItem(QString::fromLatin1(translateconfig::TextProvider),
-                                  SnapCoveConfigType::String, QStringLiteral("selfHosted"),
-                                  QStringLiteral("translate")),
         snapCoveTranslateTestItem(QString::fromLatin1(translateconfig::SourceLanguage),
                                   SnapCoveConfigType::String, QStringLiteral("en"),
                                   QStringLiteral("translate")),
@@ -123,6 +120,15 @@ QVector<SnapCoveConfigItemSchema> snapCoveTranslateWindowSchema()
                                   SnapCoveConfigType::String, QString(), QStringLiteral("translate")),
         snapCoveTranslateTestItem(QString::fromLatin1(translateconfig::YoudaoAppSecret),
                                   SnapCoveConfigType::String, QString(), QStringLiteral("translate")),
+        snapCoveTranslateTestItem(QString::fromLatin1(translateconfig::CloudBaseUrl),
+                                  SnapCoveConfigType::String, QString(),
+                                  QStringLiteral("translate")),
+        snapCoveTranslateTestItem(QString::fromLatin1(translateconfig::CloudProvider),
+                                  SnapCoveConfigType::String, QStringLiteral("default"),
+                                  QStringLiteral("translate")),
+        snapCoveTranslateTestItem(QString::fromLatin1(translateconfig::CloudAccessToken),
+                                  SnapCoveConfigType::String, QString(),
+                                  QStringLiteral("translate")),
     };
 }
 
@@ -326,6 +332,8 @@ class TestTranslateWindow : public QObject
     void autoDetectedLanguageSwapsToOppositeDirection();
     void setTextResetsStaleResult();
     void textWindowShowsUnconfiguredEngineError();
+    void textWindowUsesSharedTranslateProviderSetting();
+    void selfHostedProviderUsedByTextAndImageWindows();
     void settingsDialogMasksSecretFieldsAndTogglesVisibility();
     void configExportExcludesSecretsAndReimportPreservesExistingValues();
     void configExportExcludesUnregisteredLegacySecrets();
@@ -496,6 +504,9 @@ void TestTranslateWindow::textWindowShowsUnconfiguredEngineError()
     QVERIFY2(snapCoveInitializeConfig(&config, directory, &error), qPrintable(error));
     QVERIFY2(config.registerSchema(snapCoveTranslateWindowSchema(), &error), qPrintable(error));
 
+    QVERIFY2(config.setValue(QString::fromLatin1(translateconfig::Provider),
+                            QStringLiteral("selfHosted"), &error),
+             qPrintable(error));
     SnapCoveTranslateService service(&config);
     SnapCoveTranslateWindow window(&service, nullptr, &config, nullptr,
                                    SnapCoveTranslateWindow::Mode::Text);
@@ -530,6 +541,149 @@ void TestTranslateWindow::textWindowShowsUnconfiguredEngineError()
     auto* statusLabel = window.findChild<QLabel*>(QStringLiteral("translateStatusError"));
     QVERIFY(statusLabel);
     QCOMPARE(statusLabel->text(), result.error);
+}
+
+void TestTranslateWindow::textWindowUsesSharedTranslateProviderSetting()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString configPath =
+        QDir(directory.path()).filePath(QStringLiteral("config.json"));
+    // 模拟升级前的旧配置：旧 textProvider 为 selfHosted，共享 Provider 为 youdao。
+    QJsonObject values;
+    values.insert(QStringLiteral("snapcove.translate.provider"), QStringLiteral("youdao"));
+    values.insert(QStringLiteral("snapcove.translate.textProvider"),
+                  QStringLiteral("selfHosted"));
+    QJsonObject root;
+    root.insert(QStringLiteral("version"), 1);
+    root.insert(QStringLiteral("values"), values);
+    QFile file(configPath);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+    file.close();
+
+    SnapCoveConfigService config;
+    QString error;
+    QVERIFY2(config.initialize(
+                 configPath, QDir(directory.path()).filePath(QStringLiteral("config.backup.json")),
+                 &error),
+             qPrintable(error));
+    QVERIFY2(config.registerSchema(snapCoveTranslateWindowSchema(), &error), qPrintable(error));
+
+    SnapCoveTranslateService service(&config);
+    SnapCoveTranslateWindow textWindow(&service, nullptr, &config, nullptr,
+                                       SnapCoveTranslateWindow::Mode::Text);
+    auto* textProviderCombo =
+        textWindow.findChild<QComboBox*>(QStringLiteral("translateProviderCombo"));
+    QVERIFY(textProviderCombo);
+    // 忽略旧 textProvider，读取共享的 Provider。
+    QCOMPARE(textProviderCombo->currentData().toString(), QStringLiteral("youdao"));
+    QVERIFY(textProviderCombo->findData(QStringLiteral("selfHosted")) >= 0);
+
+    textProviderCombo->setCurrentIndex(textProviderCombo->findData(QStringLiteral("baidu")));
+    QCoreApplication::processEvents();
+    QCOMPARE(config.value(QString::fromLatin1(translateconfig::Provider)).toString(),
+             QStringLiteral("baidu"));
+    // 旧键只保留原值，不再被文本翻译窗口写入或读取。
+    QCOMPARE(config.value(QStringLiteral("snapcove.translate.textProvider")).toString(),
+             QStringLiteral("selfHosted"));
+
+    SnapCoveTranslateWindow imageWindow(&service, nullptr, &config, nullptr,
+                                        SnapCoveTranslateWindow::Mode::Image);
+    auto* imageProviderCombo =
+        imageWindow.findChild<QComboBox*>(QStringLiteral("translateProviderCombo"));
+    QVERIFY(imageProviderCombo);
+    QCOMPARE(imageProviderCombo->currentData().toString(), QStringLiteral("baidu"));
+}
+
+void TestTranslateWindow::selfHostedProviderUsedByTextAndImageWindows()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    SnapCoveConfigService config;
+    QString error;
+    QVERIFY2(snapCoveInitializeConfig(&config, directory, &error), qPrintable(error));
+    QVERIFY2(config.registerSchema(snapCoveTranslateWindowSchema(), &error), qPrintable(error));
+
+    SnapCoveWindowHttpServer server;
+    QVERIFY(server.isListening());
+    server.setResponder(
+        [](const QString& path)
+        {
+            if (path.endsWith(QStringLiteral("/image")))
+            {
+                return QJsonDocument(
+                           snapCoveObject(
+                               {{QStringLiteral("code"), 0},
+                                {QStringLiteral("data"),
+                                 snapCoveObject(
+                                     {{QStringLiteral("translatedText"), QStringLiteral("图片译文")},
+                                      {QStringLiteral("translateTexts"),
+                                       QJsonArray{snapCoveObject(
+                                           {{QStringLiteral("sourceText"), QStringLiteral("Hello")},
+                                            {QStringLiteral("translatedText"),
+                                             QStringLiteral("图片译文")},
+                                            {QStringLiteral("pos"),
+                                             snapCoveObject({{QStringLiteral("x"), 10},
+                                                             {QStringLiteral("y"), 10},
+                                                             {QStringLiteral("w"), 80},
+                                                             {QStringLiteral("h"), 24}})}})}}})}}))
+                    .toJson(QJsonDocument::Compact);
+            }
+            return QJsonDocument(
+                       snapCoveObject(
+                           {{QStringLiteral("code"), 0},
+                            {QStringLiteral("data"),
+                             snapCoveObject({{QStringLiteral("sourceText"),
+                                              QStringLiteral("Hello")},
+                                             {QStringLiteral("translatedText"),
+                                              QStringLiteral("云端译文")},
+                                             {QStringLiteral("srcLang"), QStringLiteral("en")},
+                                             {QStringLiteral("dstLang"),
+                                              QStringLiteral("zh-CN")}})}}))
+                .toJson(QJsonDocument::Compact);
+        });
+    QVERIFY2(config.setValue(QString::fromLatin1(translateconfig::CloudBaseUrl),
+                             server.url().toString(), &error),
+             qPrintable(error));
+    QVERIFY2(config.setValue(QString::fromLatin1(translateconfig::CloudAccessToken),
+                             QStringLiteral("fake-cloud-token"), &error),
+             qPrintable(error));
+    QVERIFY2(config.setValue(QString::fromLatin1(translateconfig::Provider),
+                             QStringLiteral("selfHosted"), &error),
+             qPrintable(error));
+    QVERIFY2(config.setValue(QString::fromLatin1(translateconfig::SourceLanguage),
+                             QStringLiteral("en"), &error),
+             qPrintable(error));
+    QVERIFY2(config.setValue(QString::fromLatin1(translateconfig::TargetLanguage),
+                             QStringLiteral("zh-CN"), &error),
+             qPrintable(error));
+
+    SnapCoveTranslateService service(&config);
+    SnapCoveTranslateWindow textWindow(&service, nullptr, &config, nullptr,
+                                       SnapCoveTranslateWindow::Mode::Text);
+    auto* textProviderCombo =
+        textWindow.findChild<QComboBox*>(QStringLiteral("translateProviderCombo"));
+    QVERIFY(textProviderCombo);
+    QCOMPARE(textProviderCombo->currentData().toString(), QStringLiteral("selfHosted"));
+    textWindow.snapCoveSetText(QStringLiteral("Hello"), false);
+    textWindow.snapCoveStartTextTranslation();
+    QTRY_COMPARE_WITH_TIMEOUT(textWindow.snapCoveTranslatedText(), QStringLiteral("云端译文"), 3000);
+    QVERIFY(!service.snapCoveProviderName().isEmpty());
+    QCOMPARE(server.requestCount(), 1);
+
+    SnapCoveTranslateWindow imageWindow(&service, nullptr, &config, nullptr,
+                                        SnapCoveTranslateWindow::Mode::Image);
+    auto* imageProviderCombo =
+        imageWindow.findChild<QComboBox*>(QStringLiteral("translateProviderCombo"));
+    QVERIFY(imageProviderCombo);
+    QCOMPARE(imageProviderCombo->currentData().toString(), QStringLiteral("selfHosted"));
+    imageWindow.snapCoveSetImage(snapCoveTestBackground(320, 200), QStringLiteral("Hello"));
+    imageWindow.snapCoveStartImageTranslation();
+    QTRY_COMPARE_WITH_TIMEOUT(imageWindow.snapCoveTranslatedText(), QStringLiteral("图片译文"),
+                              3000);
+    QVERIFY(imageWindow.snapCoveStatusText().contains(QStringLiteral("翻译完成")));
+    QCOMPARE(server.requestCount(), 2);
 }
 
 void TestTranslateWindow::settingsDialogMasksSecretFieldsAndTogglesVisibility()
@@ -784,7 +938,7 @@ void TestTranslateWindow::clearWhileBusyRestoresInteractiveState()
     QString error;
     QVERIFY2(snapCoveInitializeConfig(&config, directory, &error), qPrintable(error));
     QVERIFY2(config.registerSchema(snapCoveTranslateWindowSchema(), &error), qPrintable(error));
-    QVERIFY2(config.setValue(QString::fromLatin1(translateconfig::TextProvider),
+    QVERIFY2(config.setValue(QString::fromLatin1(translateconfig::Provider),
                             QStringLiteral("youdao"), &error),
              qPrintable(error));
 
@@ -858,7 +1012,7 @@ void TestTranslateWindow::editingSourceCancelsStaleResult()
     QString error;
     QVERIFY2(snapCoveInitializeConfig(&config, directory, &error), qPrintable(error));
     QVERIFY2(config.registerSchema(snapCoveTranslateWindowSchema(), &error), qPrintable(error));
-    QVERIFY2(config.setValue(QString::fromLatin1(translateconfig::TextProvider),
+    QVERIFY2(config.setValue(QString::fromLatin1(translateconfig::Provider),
                             QStringLiteral("youdao"), &error),
              qPrintable(error));
 
@@ -1053,9 +1207,6 @@ void TestTranslateWindow::sceneSelectionPersistsAndIsSent()
                              QStringLiteral("fake-app-secret"), &error),
              qPrintable(error));
     QVERIFY2(config.setValue(QString::fromLatin1(translateconfig::Provider),
-                             QStringLiteral("youdao"), &error),
-             qPrintable(error));
-    QVERIFY2(config.setValue(QString::fromLatin1(translateconfig::TextProvider),
                              QStringLiteral("youdao"), &error),
              qPrintable(error));
     QVERIFY2(config.setValue(QString::fromLatin1(translateconfig::SourceLanguage),

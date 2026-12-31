@@ -20,7 +20,6 @@ namespace translateconfig
 {
 
 inline constexpr char Provider[] = "snapcove.translate.provider";
-inline constexpr char TextProvider[] = "snapcove.translate.textProvider";
 inline constexpr char ScreenshotMode[] = "snapcove.translate.screenshotMode";
 inline constexpr char SourceLanguage[] = "snapcove.translate.sourceLanguage";
 inline constexpr char TargetLanguage[] = "snapcove.translate.targetLanguage";

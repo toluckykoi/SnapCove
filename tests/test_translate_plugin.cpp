@@ -115,10 +115,8 @@ void TestTranslatePlugin::initializeRegistersConfigActionAndTextEvent()
     QVERIFY(schemas.contains(key(translateconfig::Provider)));
     QCOMPARE(schemas.value(key(translateconfig::Provider)).defaultValue.toString(),
              QStringLiteral("youdao"));
-    QVERIFY(schemas.contains(key(translateconfig::TextProvider)));
-    QCOMPARE(schemas.value(key(translateconfig::TextProvider)).defaultValue.toString(),
-             QStringLiteral("selfHosted"));
-    QCOMPARE(schemas.value(key(translateconfig::TextProvider)).widget, QStringLiteral("hidden"));
+    // 文本翻译已统一使用 translateconfig::Provider，旧的独立配置键不应再注册。
+    QVERIFY(!schemas.contains(QStringLiteral("snapcove.translate.textProvider")));
     QCOMPARE(schemas.value(key(translateconfig::ScreenshotMode)).defaultValue.toString(),
              QStringLiteral("text"));
     QCOMPARE(schemas.value(key(translateconfig::SourceLanguage)).defaultValue.toString(),
@@ -197,6 +195,10 @@ void TestTranslatePlugin::inlineRequestFailurePublishesResultWithoutWindow()
     SnapCoveTranslatePlugin plugin;
     QString error;
     QVERIFY2(plugin.initialize(&context, &error), qPrintable(error));
+    // 使用未配置密钥的引擎，验证失败结果会同步发布且不弹出窗口。
+    QVERIFY2(config.setValue(QString::fromLatin1(translateconfig::Provider),
+                            QStringLiteral("youdao"), &error),
+             qPrintable(error));
     QVERIFY2(plugin.start(&error), qPrintable(error));
 
     QString resultTopic;

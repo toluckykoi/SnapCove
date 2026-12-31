@@ -276,12 +276,6 @@ bool SnapCoveTranslatePlugin::snapCoveRegisterConfig(QString* error)
                                        QStringLiteral("translate.config.provider"), providers,
                                        QStringLiteral("youdao"),
                                        QStringLiteral("translate.config.provider.description")));
-    SnapCoveConfigItemSchema textProvider = snapCoveTranslateEnum(
-        QString::fromLatin1(translateconfig::TextProvider), generalGroup,
-        QStringLiteral("translate.config.provider"), providers, QStringLiteral("selfHosted"),
-        QStringLiteral("translate.config.provider.description"));
-    textProvider.widget = QStringLiteral("hidden");
-    items.append(textProvider);
     items.append(snapCoveTranslateEnum(
         QString::fromLatin1(translateconfig::ScreenshotMode), generalGroup,
         QStringLiteral("translate.config.screenshotMode"),

@@ -738,8 +738,7 @@ void SnapCoveTranslateWindow::snapCoveApplyTheme()
 void SnapCoveTranslateWindow::snapCoveReloadConfig()
 {
     snapCoveLoading_ = true;
-    const QString providerFallback = snapCoveMode_ == Mode::Text ? QStringLiteral("selfHosted")
-                                                                : QStringLiteral("youdao");
+    const QString providerFallback = QStringLiteral("youdao");
     snapCoveSelectComboData(
         snapCoveProviderCombo_,
         snapCoveConfigString(QString::fromLatin1(snapCoveProviderConfigKey()), providerFallback));
@@ -1518,7 +1517,7 @@ QString SnapCoveTranslateWindow::snapCoveProviderKey() const
     {
         return snapCoveProviderCombo_->currentData().toString();
     }
-    return snapCoveMode_ == Mode::Text ? QStringLiteral("selfHosted") : QStringLiteral("youdao");
+    return QStringLiteral("youdao");
 }
 
 QString SnapCoveTranslateWindow::snapCoveSceneKey() const
@@ -1532,7 +1531,8 @@ QString SnapCoveTranslateWindow::snapCoveSceneKey() const
 
 const char* SnapCoveTranslateWindow::snapCoveProviderConfigKey() const
 {
-    return snapCoveMode_ == Mode::Text ? translateconfig::TextProvider : translateconfig::Provider;
+    // 截图翻译与文本翻译统一使用设置中的翻译源（snapcove.translate.provider）。
+    return translateconfig::Provider;
 }
 
 QString SnapCoveTranslateWindow::snapCoveScreenshotMode() const
