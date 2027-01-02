@@ -10,6 +10,7 @@
 #include <snapcove/SnapCoveConfigServiceInterface.h>
 #include <snapcove/SnapCoveFloatingBar.h>
 #include <snapcove/SnapCoveOcrService.h>
+#include <snapcove/SnapCoveTranslateHost.h>
 #include <snapcove/SnapCoveTranslateService.h>
 #include <snapcove/SnapCoveTranslationInterface.h>
 #include <snapcove/SnapCoveUiTheme.h>
@@ -148,12 +149,16 @@ SnapCoveTranslateWindow::SnapCoveTranslateWindow(SnapCoveTranslateService* servi
                                                  SnapCoveConfigServiceInterface* config,
                                                  SnapCoveTranslationInterface* translation,
                                                  Mode mode, QWidget* parent)
-    : QWidget(parent, Qt::Window), snapCoveService_(service), snapCoveOcrService_(ocrService),
-      snapCoveConfig_(config), snapCoveTranslation_(translation), snapCoveMode_(mode)
+    : QWidget(parent, qobject_cast<SnapCoveTranslateHost*>(parent) ? Qt::Widget : Qt::Window),
+      snapCoveService_(service), snapCoveOcrService_(ocrService), snapCoveConfig_(config),
+      snapCoveTranslation_(translation), snapCoveMode_(mode)
 {
     setObjectName(QStringLiteral("snapCoveTranslateWindow"));
     setAttribute(Qt::WA_DeleteOnClose, true);
-    setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    if (!snapCoveIsHosted())
+    {
+        setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    }
     setAttribute(Qt::WA_TranslucentBackground, true);
     setAttribute(Qt::WA_StyledBackground, false);
     if (mode == Mode::Text)
@@ -173,7 +178,10 @@ SnapCoveTranslateWindow::SnapCoveTranslateWindow(SnapCoveTranslateService* servi
                                                     : QStringLiteral("SnapCove 翻译")));
     if (mode == Mode::Image)
     {
-        setWindowFlag(Qt::WindowStaysOnTopHint, true);
+        if (!snapCoveIsHosted())
+        {
+            setWindowFlag(Qt::WindowStaysOnTopHint, true);
+        }
         setProperty("snapCoveCaptureChrome", true);
     }
 
@@ -1495,7 +1503,63 @@ void SnapCoveTranslateWindow::snapCoveSetRetakeCallback(std::function<bool()> ca
 
 void SnapCoveTranslateWindow::snapCoveSetStayOnTop(bool stayOnTop)
 {
+    if (snapCoveIsHosted())
+    {
+        return;
+    }
     setWindowFlag(Qt::WindowStaysOnTopHint, stayOnTop);
+}
+
+bool SnapCoveTranslateWindow::snapCoveIsHosted() const
+{
+    return qobject_cast<SnapCoveTranslateHost*>(parentWidget()) != nullptr;
+}
+
+QRect SnapCoveTranslateWindow::snapCoveGlobalGeometry() const
+{
+    if (auto* host = qobject_cast<SnapCoveTranslateHost*>(parentWidget()))
+    {
+        if (snapCoveGlobalRect_.isValid())
+        {
+            return snapCoveGlobalRect_;
+        }
+        return QRect(host->snapCoveMapToGlobal(pos()), size());
+    }
+    return geometry();
+}
+
+void SnapCoveTranslateWindow::snapCoveSetGlobalGeometry(const QRect& geometry)
+{
+    if (!geometry.isValid())
+    {
+        return;
+    }
+    snapCoveGlobalRect_ = geometry;
+    snapCoveApplyGlobalGeometry();
+}
+
+void SnapCoveTranslateWindow::snapCoveMoveGlobal(const QPoint& topLeft)
+{
+    QRect rect = snapCoveGlobalGeometry();
+    rect.moveTopLeft(topLeft);
+    snapCoveSetGlobalGeometry(rect);
+}
+
+void SnapCoveTranslateWindow::snapCoveApplyGlobalGeometry()
+{
+    if (auto* host = qobject_cast<SnapCoveTranslateHost*>(parentWidget()))
+    {
+        if (snapCoveGlobalRect_.isValid())
+        {
+            setGeometry(QRect(host->snapCoveMapFromGlobal(snapCoveGlobalRect_.topLeft()),
+                              snapCoveGlobalRect_.size()));
+        }
+        return;
+    }
+    if (snapCoveGlobalRect_.isValid())
+    {
+        setGeometry(snapCoveGlobalRect_);
+    }
 }
 
 QString SnapCoveTranslateWindow::snapCoveSourceLanguage() const
@@ -1575,6 +1639,13 @@ bool SnapCoveTranslateWindow::eventFilter(QObject* watched, QEvent* event)
         if (mouseEvent->button() == Qt::LeftButton && watched &&
             watched->property("snapCoveDragArea").toBool())
         {
+            if (snapCoveIsHosted())
+            {
+                snapCoveDragActive_ = true;
+                snapCoveDragOffset_ = mouseEvent->globalPosition().toPoint() -
+                    snapCoveGlobalGeometry().topLeft();
+                return true;
+            }
             if (QWindow* handle = windowHandle())
             {
                 if (handle->startSystemMove())
@@ -1583,6 +1654,20 @@ bool SnapCoveTranslateWindow::eventFilter(QObject* watched, QEvent* event)
                 }
             }
         }
+    }
+    if (snapCoveDragActive_ && event->type() == QEvent::MouseMove)
+    {
+        auto* mouseEvent = static_cast<QMouseEvent*>(event);
+        if (mouseEvent->buttons() & Qt::LeftButton)
+        {
+            snapCoveMoveGlobal(mouseEvent->globalPosition().toPoint() - snapCoveDragOffset_);
+            return true;
+        }
+    }
+    if (snapCoveDragActive_ && event->type() == QEvent::MouseButtonRelease)
+    {
+        snapCoveDragActive_ = false;
+        return true;
     }
     if (event->type() == QEvent::KeyPress)
     {

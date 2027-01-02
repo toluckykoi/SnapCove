@@ -12,13 +12,18 @@
 #include <snapcove/SnapCoveEditorWindow.h>
 #include <snapcove/SnapCoveEventBusInterface.h>
 #include <snapcove/SnapCoveHistoryServiceInterface.h>
+#include <snapcove/SnapCoveInlineHost.h>
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveLog.h>
 
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScreen>
+#include <QWindow>
 
 #include <algorithm>
 
@@ -67,9 +72,41 @@ bool SnapCoveEditorService::openEditor(const SnapCoveEditorRequest& request, QSt
                                      .toUtf8();
     SnapCoveCrashHandler::recordTrace(traceLine.constData());
 
+    QWidget* host = nullptr;
+    if (request.inlineMode && !request.inlineGeometryDip.isEmpty() && snapCoveIsWaylandSession())
+    {
+        const QRect inlineRect = request.inlineGeometryDip.normalized();
+        QScreen* screen = QGuiApplication::screenAt(inlineRect.center());
+        if (!screen)
+        {
+            screen = QGuiApplication::primaryScreen();
+        }
+        if (screen && screen->geometry().contains(inlineRect))
+        {
+            auto* inlineHost = new SnapCoveInlineHost(screen);
+            inlineHost->createWinId();
+            if (QWindow* handle = inlineHost->windowHandle())
+            {
+                handle->setScreen(screen);
+            }
+            inlineHost->setGeometry(screen->geometry());
+            inlineHost->show();
+            host = inlineHost;
+            SNAPCOVE_LOG_INFO(logcategory::Ui,
+                              QStringLiteral("内联标注使用 Wayland 宿主窗口: %1x%2")
+                                  .arg(screen->geometry().width())
+                                  .arg(screen->geometry().height()));
+        }
+        else
+        {
+            SNAPCOVE_LOG_WARN(logcategory::Ui,
+                              QStringLiteral("选区跨越多个屏幕，无法使用 Wayland 内联宿主窗口"));
+        }
+    }
+
     auto* window = new SnapCoveEditorWindow(snapCoveRegistry_, snapCoveOutput_, snapCoveConfig_,
-                                            snapCoveTranslation_, snapCoveHistory_, request,
-                                            nullptr, snapCoveEvents_);
+                                            snapCoveTranslation_, snapCoveHistory_, request, host,
+                                            snapCoveEvents_);
     snapCoveWindows_.append(QPointer<SnapCoveEditorWindow>(window));
     connect(window, &QObject::destroyed, this, [this] { snapCovePrune(); });
     if (request.onClosed)

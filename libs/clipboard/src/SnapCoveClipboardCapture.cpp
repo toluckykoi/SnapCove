@@ -34,6 +34,7 @@
 #endif
 
 #if defined(Q_OS_LINUX)
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveX11Support.h>
 #elif defined(Q_OS_MACOS)
 #include <snapcove/SnapCoveMacSupport.h>
@@ -1209,27 +1210,33 @@ void SnapCoveClipboardCapture::snapCoveCaptureNow(bool force)
     }
 
 #if defined(Q_OS_LINUX)
-    const quintptr selectionOwner = x11::selectionOwnerWindow(true);
-    quintptr ownerWindow = selectionOwner;
-    quint32 ownerPid = ownerWindow ? x11::windowProcessId(ownerWindow) : 0;
-    QString ownerApp = ownerPid != 0 ? x11::processName(ownerPid) : QString();
-    if (ownerApp.isEmpty() && selectionOwner != 0)
+    quintptr ownerWindow = 0;
+    quint32 ownerPid = 0;
+    QString ownerApp;
+    QString ownerTitle;
+    if (!snapCoveIsWaylandSession())
     {
-        const QString selectionTitle = x11::windowTitle(selectionOwner);
-        const QString prefix = QStringLiteral("Qt Selection Owner for ");
-        if (selectionTitle.startsWith(prefix))
-        {
-            ownerApp = selectionTitle.mid(prefix.size()).trimmed();
-        }
-    }
-    if (selectionOwner == 0)
-    {
-
-        ownerWindow = x11::activeWindow();
+        const quintptr selectionOwner = x11::selectionOwnerWindow(true);
+        ownerWindow = selectionOwner;
         ownerPid = ownerWindow ? x11::windowProcessId(ownerWindow) : 0;
         ownerApp = ownerPid != 0 ? x11::processName(ownerPid) : QString();
+        if (ownerApp.isEmpty() && selectionOwner != 0)
+        {
+            const QString selectionTitle = x11::windowTitle(selectionOwner);
+            const QString prefix = QStringLiteral("Qt Selection Owner for ");
+            if (selectionTitle.startsWith(prefix))
+            {
+                ownerApp = selectionTitle.mid(prefix.size()).trimmed();
+            }
+        }
+        if (selectionOwner == 0)
+        {
+            ownerWindow = x11::activeWindow();
+            ownerPid = ownerWindow ? x11::windowProcessId(ownerWindow) : 0;
+            ownerApp = ownerPid != 0 ? x11::processName(ownerPid) : QString();
+        }
+        ownerTitle = ownerWindow != 0 ? x11::windowTitle(ownerWindow) : QString();
     }
-    const QString ownerTitle = ownerWindow != 0 ? x11::windowTitle(ownerWindow) : QString();
 #else
 
     const quintptr ownerWindow = mac::activeWindow();

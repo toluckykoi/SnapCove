@@ -35,6 +35,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 #if defined(Q_OS_LINUX)
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveX11Support.h>
 #elif defined(Q_OS_WIN)
 #include <windows.h>
@@ -51,6 +52,15 @@ namespace
 {
 
 constexpr int snapCoveOverlayHandleRadius = 10;
+
+bool snapCoveUseX11InputPassthrough()
+{
+#if defined(Q_OS_LINUX)
+    return !snapcove::snapCoveIsWaylandSession();
+#else
+    return false;
+#endif
+}
 
 bool snapCoveResolveHistoryDesktopOrigin(const QRect& selectionRect, const QPoint& recordedOrigin,
                                          const QRect& target, const QSize& desktopSize,
@@ -475,20 +485,40 @@ void SnapCoveOverlayManager::snapCoveRestackMaskWindows()
         return chrome;
     }();
 #if defined(Q_OS_LINUX)
-    for (QWidget* widget : masks)
+    if (snapcove::snapCoveIsWaylandSession())
     {
-        const quintptr handle = quintptr(widget->winId());
-        if (handle != 0)
+        for (QWidget* widget : masks)
         {
-            snapcove::x11::raiseWindow(handle);
+            if (widget)
+            {
+                widget->raise();
+            }
+        }
+        for (QWidget* widget : orderedChrome)
+        {
+            if (widget)
+            {
+                widget->raise();
+            }
         }
     }
-    for (QWidget* widget : orderedChrome)
+    else
     {
-        const quintptr handle = quintptr(widget->winId());
-        if (handle != 0)
+        for (QWidget* widget : masks)
         {
-            snapcove::x11::raiseWindow(handle);
+            const quintptr handle = quintptr(widget->winId());
+            if (handle != 0)
+            {
+                snapcove::x11::raiseWindow(handle);
+            }
+        }
+        for (QWidget* widget : orderedChrome)
+        {
+            const quintptr handle = quintptr(widget->winId());
+            if (handle != 0)
+            {
+                snapcove::x11::raiseWindow(handle);
+            }
         }
     }
 #elif defined(Q_OS_WIN)
@@ -677,59 +707,61 @@ void SnapCoveOverlayManager::snapCoveApplyMaskLayer()
                 break;
             }
         }
-#if defined(Q_OS_LINUX)
-        if (existing >= 0)
+        if (snapCoveUseX11InputPassthrough())
         {
-
-            if (!snapcove::x11::windowInputPassthrough(handle))
+            if (existing >= 0)
             {
-                snapcove::x11::setWindowInputPassthrough(handle, true);
-            }
-            MaskBlockedWindow& entry = snapCoveInputBlockedWindows_[existing];
-            if (entry.frameHandle == 0)
-            {
-                const quintptr frame = snapcove::x11::parentWindow(handle);
-                if (frame != 0 && !snapcove::x11::windowInputPassthrough(frame) &&
-                    snapcove::x11::setWindowInputPassthrough(frame, true))
+                if (!snapcove::x11::windowInputPassthrough(handle))
                 {
-                    entry.frameHandle = frame;
+                    snapcove::x11::setWindowInputPassthrough(handle, true);
                 }
+                MaskBlockedWindow& entry = snapCoveInputBlockedWindows_[existing];
+                if (entry.frameHandle == 0)
+                {
+                    const quintptr frame = snapcove::x11::parentWindow(handle);
+                    if (frame != 0 && !snapcove::x11::windowInputPassthrough(frame) &&
+                        snapcove::x11::setWindowInputPassthrough(frame, true))
+                    {
+                        entry.frameHandle = frame;
+                    }
+                }
+                continue;
             }
-            continue;
-        }
 
-        if (snapcove::x11::windowInputPassthrough(handle))
-        {
-            continue;
-        }
-        if (!snapcove::x11::setWindowInputPassthrough(handle, true))
-        {
-            continue;
-        }
-        MaskBlockedWindow entry;
-        entry.widget = QPointer<QWidget>(widget);
+            if (snapcove::x11::windowInputPassthrough(handle))
+            {
+                continue;
+            }
+            if (!snapcove::x11::setWindowInputPassthrough(handle, true))
+            {
+                continue;
+            }
+            MaskBlockedWindow entry;
+            entry.widget = QPointer<QWidget>(widget);
 
-        const quintptr frame = snapcove::x11::parentWindow(handle);
-        if (frame != 0 && !snapcove::x11::windowInputPassthrough(frame) &&
-            snapcove::x11::setWindowInputPassthrough(frame, true))
-        {
-            entry.frameHandle = frame;
+            const quintptr frame = snapcove::x11::parentWindow(handle);
+            if (frame != 0 && !snapcove::x11::windowInputPassthrough(frame) &&
+                snapcove::x11::setWindowInputPassthrough(frame, true))
+            {
+                entry.frameHandle = frame;
+            }
+            snapCoveInputBlockedWindows_.append(entry);
         }
-        snapCoveInputBlockedWindows_.append(entry);
-#else
-        if (existing >= 0)
+        else
         {
-            continue;
+            if (existing >= 0)
+            {
+                continue;
+            }
+            if (widget->testAttribute(Qt::WA_TransparentForMouseEvents))
+            {
+                continue;
+            }
+            widget->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+            MaskBlockedWindow entry;
+            entry.widget = QPointer<QWidget>(widget);
+            snapCoveInputBlockedWindows_.append(entry);
         }
-        if (widget->testAttribute(Qt::WA_TransparentForMouseEvents))
-        {
-            continue;
-        }
-        widget->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-        MaskBlockedWindow entry;
-        entry.widget = QPointer<QWidget>(widget);
-        snapCoveInputBlockedWindows_.append(entry);
-#endif
         ++blocked;
     }
     snapCoveRestackMaskWindows();
@@ -750,24 +782,26 @@ void SnapCoveOverlayManager::snapCoveRestoreMaskLayer()
         return;
     }
     const int count = snapCoveInputBlockedWindows_.size();
+    const bool useX11Passthrough = snapCoveUseX11InputPassthrough();
     for (const MaskBlockedWindow& entry : snapCoveInputBlockedWindows_)
     {
-#if defined(Q_OS_LINUX)
-        if (entry.frameHandle != 0)
+        if (useX11Passthrough && entry.frameHandle != 0)
         {
             snapcove::x11::setWindowInputPassthrough(entry.frameHandle, false);
         }
-#endif
         QWidget* widget = entry.widget.data();
         if (!widget)
         {
             continue;
         }
-#if defined(Q_OS_LINUX)
-        snapcove::x11::setWindowInputPassthrough(quintptr(widget->winId()), false);
-#else
-        widget->setAttribute(Qt::WA_TransparentForMouseEvents, false);
-#endif
+        if (useX11Passthrough)
+        {
+            snapcove::x11::setWindowInputPassthrough(quintptr(widget->winId()), false);
+        }
+        else
+        {
+            widget->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+        }
     }
     snapCoveInputBlockedWindows_.clear();
     SNAPCOVE_LOG_INFO(logcategory::Overlay,
@@ -950,9 +984,21 @@ bool SnapCoveOverlayManager::begin(const QVector<SnapCoveCaptureFrame>& frames,
         window->setGeometry(snapCoveFrames_[index].screen.geometryDip);
         window->snapCovePrepareFirstFrame();
 #if defined(Q_OS_LINUX)
-        snapcove::x11::setWindowBackgroundImage(
-            quintptr(window->winId()), window->snapCoveRenderMaskedFirstFrame());
-        window->showFullScreen();
+        if (snapcove::snapCoveIsWaylandSession())
+        {
+            if (QScreen* targetScreen =
+                    QGuiApplication::screenAt(snapCoveFrames_[index].screen.geometryDip.center()))
+            {
+                window->setScreen(targetScreen);
+            }
+            window->showFullScreen();
+        }
+        else
+        {
+            snapcove::x11::setWindowBackgroundImage(
+                quintptr(window->winId()), window->snapCoveRenderMaskedFirstFrame());
+            window->showFullScreen();
+        }
 #else
         window->show();
 #endif

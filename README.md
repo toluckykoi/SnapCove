@@ -4,13 +4,13 @@
 
 # SnapCove
 
-*面向 Windows、Linux/X11 与 macOS 的截图、标注、长截图、录屏、OCR、翻译与剪贴板工具，C++20 + Qt 6 Widgets。*
+*面向 Windows、Linux（X11 / Wayland）与 macOS 的截图、标注、长截图、录屏、OCR、翻译与剪贴板工具，C++20 + Qt 6 Widgets。*
 
 [简体中文](./README.md) | [English](./README_EN.md)
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](./LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.10-blue)](CHANGELOG.md)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64%20%7C%20Linux%20X11%20%7C%20macOS%2012%2B-blue)]()
+[![Version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64%20%7C%20Linux%20X11%2FWayland%20%7C%20macOS%2012%2B-blue)]()
 [![C++](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)]()
 [![Qt](https://img.shields.io/badge/Qt-6.5.3-41CD52?logo=qt&logoColor=white)]()
 
@@ -170,7 +170,7 @@ scripts/download-ocr-models.sh      # macOS / Linux
 </details>
 
 <details>
-<summary><b>🐧 Linux / X11</b></summary>
+<summary><b>🐧 Linux / X11 · Wayland</b></summary>
 
 ```bash
 export CMAKE_PREFIX_PATH=$HOME/Qt/6.5.3/gcc_64
@@ -188,7 +188,7 @@ scripts/build-linux.sh --package
 ./build/linux-release/bin/SnapCove
 ```
 
-Linux 适配面向 X11 会话（含 XWayland 的 X11 后端），不使用原生 Wayland 采集协议。脚本会在缺少系统依赖时自动 `apt-get install`（`--no-install-deps` 可关闭），完整依赖列表与安装说明见[构建指南](./docs/build.md#linux--x11)。
+Linux 同时适配 X11 会话（含 XWayland 的 X11 后端）与 Wayland 会话（GNOME / KDE Plasma / Sway、Hyprland 等 wlroots 系 / 任意实现 XDG 门户的桌面）：Wayland 下按桌面能力自动选择采集方式——KDE KWin ScreenShot2、`grim`、门户常驻 ScreenCast 流（毫秒级，首次授权一次即可记住选择；实测区域截图采集约 2ms，较 `gnome-screenshot` 的 ~763ms 提速约 380 倍）、GNOME Shell D-Bus、`gnome-screenshot` 或门户 Screenshot；全局热键在 GNOME 下自动写入自定义快捷键，其它桌面可用 `--trigger-action <actionId>` 自行绑定。脚本会在缺少系统依赖时自动 `apt-get install`（`--no-install-deps` 可关闭），完整依赖列表与安装说明见[构建指南](./docs/build.md#linux--x11-与-wayland)。
 
 </details>
 
@@ -365,7 +365,7 @@ ctest --test-dir build/macos-release-arm64 --output-on-failure
 - 全局热键只支持单段组合键；快捷键编辑器已限制为单段并提供清除按钮。
 - 标注文档当前为 JSON version 1；文字外观依赖系统字体，输入法与混合 DPI 下的手感需真机人工验收。
 - Windows 安装包使用 NSIS（需要 makensis）；Linux TGZ/DEB/RPM/AppImage 用 `scripts/package-linux.sh` 在 Linux 上构建，对应工具缺失时只跳过该格式。
-- Linux 当前仅适配 X11 会话（含 XWayland 的 X11 后端）；原生 Wayland 下的根窗口采集、全局热键与窗口枚举尚未实现。
+- Linux 同时支持 X11 与 Wayland 会话（GNOME / KDE Plasma / Sway、Hyprland 等 wlroots 系 / 任意实现 XDG 门户的桌面）。Wayland 下无法枚举 / 直采其他应用窗口（悬停高亮、元素检测、滚轮注入、长截图不可用）；全局快捷键自动配置仅支持 GNOME 自定义快捷键（且必须带 Ctrl / Alt / Super 修饰键），其它桌面可用 `--trigger-action <actionId>` 手动绑定；选区取消的 `Esc` 由遮罩窗口自身接收；默认走静默通道（GNOME 为 `org.gnome.Shell.Screenshot` 无闪光无指示灯，KDE / wlroots 为 KWin ScreenShot2 / grim），可用 `SNAPCOVE_WAYLAND_CAPTURE=auto|fast|shell|gnome-screenshot|portal|portal-screenshot` 强制采集方式；需要毫秒级截图可设置 `SNAPCOVE_WAYLAND_FAST_CAPTURE=1` 启用门户常驻 ScreenCast 流（首次需在系统对话框授权一次，之后约 2ms，共享指示会在最后采集 10 秒后自动关闭，`SNAPCOVE_WAYLAND_FAST_IDLE` 可调；token 失效时可能再次弹出授权框）。
 - Linux 元素检测依赖 AT-SPI2；未开启无障碍总线的应用（部分 Electron / 终端 / 自绘 UI）只能识别到窗口层级。
 - Linux 窗口直采取 XComposite 客户区，服务端装饰（SSD）窗口不含 WM 标题栏；客户端装饰（CSD）窗口的标题栏属于客户区，会被包含。
 - Linux 全局热键通过 `XGrabKey` 占用根窗口组合键，可能与桌面环境快捷键冲突，冲突时设置页会提示改键。

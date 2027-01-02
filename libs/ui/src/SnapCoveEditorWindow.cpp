@@ -21,8 +21,10 @@
 #include <snapcove/SnapCoveEventBusInterface.h>
 #include <snapcove/SnapCoveHistoryPreview.h>
 #include <snapcove/SnapCoveHistoryServiceInterface.h>
+#include <snapcove/SnapCoveInlineHost.h>
 #include <snapcove/SnapCoveShotHistoryKeys.h>
 #include <snapcove/SnapCoveLog.h>
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveMemory.h>
 #include <snapcove/SnapCoveOutputServiceInterface.h>
 #include <snapcove/SnapCoveOutputSettings.h>
@@ -418,9 +420,19 @@ SnapCoveEditorWindow::SnapCoveEditorWindow(SnapCoveAnnotationRegistryInterface* 
     }
 
     setAttribute(Qt::WA_DeleteOnClose, true);
+    snapCoveInlineHost_ = qobject_cast<SnapCoveInlineHost*>(parent);
+    if (snapCoveInlineHost_)
+    {
+        qApp->installEventFilter(this);
+        connect(snapCoveInlineHost_, &SnapCoveInlineHost::snapCoveHostGeometryChanged, this,
+                &SnapCoveEditorWindow::snapCoveSyncHostGeometry);
+    }
     if (snapCoveInlineMode_)
     {
-        setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+        if (!snapCoveInlineHost_)
+        {
+            setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+        }
 
         setProperty("snapCoveCaptureChrome", true);
         setMinimumSize(1, 1);
@@ -636,7 +648,7 @@ SnapCoveEditorWindow::SnapCoveEditorWindow(SnapCoveAnnotationRegistryInterface* 
             {
                 geometry.setHeight(1);
             }
-            setGeometry(geometry);
+            setGeometry(snapCoveInlineHostRect(geometry));
             snapCovePositionInlineWindows();
             if (snapCoveLiveSelection_)
             {
@@ -687,7 +699,8 @@ SnapCoveEditorWindow::SnapCoveEditorWindow(SnapCoveAnnotationRegistryInterface* 
             if (snapCoveInlineMode_)
             {
                 QString detail;
-                if (!snapCoveBringToForeground(this, &detail))
+                QWidget* target = snapCoveInlineHost_ ? static_cast<QWidget*>(snapCoveInlineHost_) : this;
+                if (!snapCoveBringToForeground(target, &detail))
                 {
                     SNAPCOVE_LOG_WARN(logcategory::Ui,
                                       QStringLiteral("内联编辑器抢前台失败: %1").arg(detail));
@@ -696,6 +709,10 @@ SnapCoveEditorWindow::SnapCoveEditorWindow(SnapCoveAnnotationRegistryInterface* 
             if (snapCoveView_)
             {
                 snapCoveView_->setFocus(Qt::OtherFocusReason);
+                if (snapCoveInlineHost_)
+                {
+                    snapCoveInlineHost_->setSnapCoveKeyTarget(snapCoveView_);
+                }
             }
             if (snapCoveInlineMode_ && snapCoveToolBar_)
             {
@@ -707,10 +724,104 @@ SnapCoveEditorWindow::SnapCoveEditorWindow(SnapCoveAnnotationRegistryInterface* 
         });
 }
 
+bool SnapCoveEditorWindow::snapCoveInlineHosted() const
+{
+    return snapCoveInlineMode_ && snapCoveInlineHost_ != nullptr;
+}
+
+QPoint SnapCoveEditorWindow::snapCoveInlineHostPoint(const QPoint& global) const
+{
+    if (!snapCoveInlineHost_)
+    {
+        return global;
+    }
+    return snapCoveInlineHost_->snapCoveMapFromGlobal(global);
+}
+
+QRect SnapCoveEditorWindow::snapCoveInlineHostRect(const QRect& global) const
+{
+    if (!snapCoveInlineHost_)
+    {
+        return global;
+    }
+    return snapCoveInlineHost_->snapCoveMapFromGlobal(global);
+}
+
+QPoint SnapCoveEditorWindow::snapCoveInlineHostOrigin() const
+{
+    if (!snapCoveInlineHost_)
+    {
+        return QPoint(0, 0);
+    }
+    return snapCoveInlineHost_->snapCoveGlobalOrigin();
+}
+
+void SnapCoveEditorWindow::snapCoveSyncHostGeometry()
+{
+    if (!snapCoveInlineHosted() || !snapCoveScene_)
+    {
+        return;
+    }
+    if (snapCoveLiveSelection_ && !snapCoveRequest_.screens.isEmpty())
+    {
+        for (SnapCoveInlineSegment& segment : snapCoveSegments_)
+        {
+            if (segment.window != this)
+            {
+                continue;
+            }
+            segment.window->setGeometry(snapCoveInlineHostRect(segment.geometryDip));
+            snapCoveApplyInlineViewport(segment);
+        }
+    }
+    else if (!snapCoveDesktopRecordRect_.isEmpty())
+    {
+        snapCoveResizeForDesktopRecord();
+    }
+    else
+    {
+        QRect geometry = snapCoveRequest_.inlineGeometryDip;
+        if (geometry.width() < 1)
+        {
+            geometry.setWidth(1);
+        }
+        if (geometry.height() < 1)
+        {
+            geometry.setHeight(1);
+        }
+        setGeometry(snapCoveInlineHostRect(geometry));
+    }
+    if (snapCoveToolBar_)
+    {
+        snapCoveToolBar_->setHostOrigin(snapCoveInlineHostOrigin());
+    }
+    if (snapCoveShortcutHintOverlay_)
+    {
+        snapCovePositionShortcutHintOverlay();
+    }
+    snapCovePositionInlineWindows();
+    if (snapCovePinEditMode_)
+    {
+        snapCoveApplyPinCanvasTransform();
+    }
+    if (snapCoveInlineFrame_)
+    {
+        snapCoveInlineFrame_->setGeometry(rect());
+        snapCoveInlineFrame_->raise();
+    }
+}
+
 void SnapCoveEditorWindow::snapCoveUpdateToolBarRefs(const QRect& selectionDip)
 {
     if (!snapCoveToolBar_)
     {
+        return;
+    }
+    if (snapCoveInlineHosted())
+    {
+        snapCoveToolBar_->setSecondaryRefRect(
+            QRect(snapCoveInlineHostOrigin(), snapCoveInlineHost_->size()));
+        snapCoveToolBar_->setPrimaryRefRect(selectionDip);
         return;
     }
     const QScreen* screen = QGuiApplication::screenAt(selectionDip.center());
@@ -737,7 +848,7 @@ void SnapCoveEditorWindow::snapCovePositionInlineWindows()
 
         const qreal dpr = snapCoveSafeDpr(snapCoveRequest_.screenDpr);
         const QRect imageRect = snapCoveDesktopRecordRect_.toAlignedRect();
-        selection = QRect(geometry().topLeft() +
+        selection = QRect(geometry().topLeft() + snapCoveInlineHostOrigin() +
                               QPoint(qRound(imageRect.x() / dpr), qRound(imageRect.y() / dpr)),
                           QSize(std::max(1, qRound(imageRect.width() / dpr)),
                                 std::max(1, qRound(imageRect.height() / dpr))));
@@ -751,15 +862,27 @@ void SnapCoveEditorWindow::snapCovePositionInlineWindows()
     snapCoveToolBar_->readjust(true);
     if (snapCoveToolBar_->isVisible())
     {
-        const QScreen* targetScreen = snapCoveToolBar_->screen();
-        if (!targetScreen)
+        QRect available;
+        if (snapCoveInlineHosted())
         {
-            targetScreen = QGuiApplication::primaryScreen();
+            available = QRect(snapCoveInlineHostOrigin(), snapCoveInlineHost_->size());
         }
-        if (targetScreen)
+        else
         {
-            const QRect available = targetScreen->availableGeometry();
+            const QScreen* targetScreen = snapCoveToolBar_->screen();
+            if (!targetScreen)
+            {
+                targetScreen = QGuiApplication::primaryScreen();
+            }
+            if (targetScreen)
+            {
+                available = targetScreen->availableGeometry();
+            }
+        }
+        if (!available.isEmpty())
+        {
             QRect bar = snapCoveToolBar_->geometry();
+            bar.translate(snapCoveInlineHostOrigin());
             if (!available.contains(bar))
             {
                 int x = std::clamp(bar.x(), available.left(),
@@ -773,7 +896,8 @@ void SnapCoveEditorWindow::snapCovePositionInlineWindows()
                 {
                     y = available.bottom() - bar.height();
                 }
-                snapCoveToolBar_->move(x, std::max(available.top(), y));
+                snapCoveToolBar_->move(
+                    snapCoveInlineHostPoint(QPoint(x, std::max(available.top(), y))));
             }
         }
     }
@@ -952,7 +1076,9 @@ void SnapCoveEditorWindow::snapCoveBuildInlineSegments()
         {
             segment.window->show();
         }
-        segment.window->setGeometry(segment.geometryDip);
+        segment.window->setGeometry(segment.window == this && snapCoveInlineHosted()
+                                        ? snapCoveInlineHostRect(segment.geometryDip)
+                                        : segment.geometryDip);
         snapCoveApplyInlineViewport(segment);
         segment.window->raise();
     }
@@ -1022,7 +1148,9 @@ void SnapCoveEditorWindow::snapCoveSyncInlineSegments()
             segment->window->show();
             topologyChanged = true;
         }
-        segment->window->setGeometry(segment->geometryDip);
+        segment->window->setGeometry(segment->window == this && snapCoveInlineHosted()
+                                         ? snapCoveInlineHostRect(segment->geometryDip)
+                                         : segment->geometryDip);
         snapCoveApplyInlineViewport(*segment);
     }
 
@@ -1043,7 +1171,9 @@ void SnapCoveEditorWindow::snapCoveSyncInlineSegments()
         }
         const QRect corner(segment.screenDip.topLeft(), QSize(1, 1));
         segment.visiblePhysical = QRect();
-        segment.window->setGeometry(corner);
+        segment.window->setGeometry(segment.window == this && snapCoveInlineHosted()
+                                        ? snapCoveInlineHostRect(corner)
+                                        : corner);
         if (!segment.window->isVisible())
         {
             segment.window->show();
@@ -1301,19 +1431,30 @@ void SnapCoveEditorWindow::snapCovePositionShortcutHintOverlay()
         return;
     }
 
-    const QRect area = screen->geometry();
+    QRect placement;
+    if (snapCoveInlineHosted())
+    {
+        placement = QRect(snapCoveInlineHostOrigin(), snapCoveInlineHost_->size());
+    }
+    else
+    {
+        const QRect area = screen->geometry();
 #if defined(Q_OS_MACOS)
-    const QRect available = screen->availableGeometry();
-    const QRect placement = available.isValid() && !available.isEmpty() ? available : area;
+        const QRect available = screen->availableGeometry();
+        placement = available.isValid() && !available.isEmpty() ? available : area;
 #else
-    const QRect placement = area;
+        placement = area;
 #endif
+    }
     const QRect target(placement.left(), placement.bottom() - hintSize.height() + 1,
                        hintSize.width(), hintSize.height());
-    snapCoveShortcutHintOverlay_->setGeometry(target);
+    snapCoveShortcutHintOverlay_->setGeometry(snapCoveInlineHostRect(target));
     if (snapCoveShortcutHintOverlay_->isVisible())
     {
-        snapcove::setWindowTopmost(quintptr(snapCoveShortcutHintOverlay_->winId()), true);
+        if (!snapCoveInlineHosted())
+        {
+            snapcove::setWindowTopmost(quintptr(snapCoveShortcutHintOverlay_->winId()), true);
+        }
         snapCoveShortcutHintOverlay_->raise();
     }
 }
@@ -1436,6 +1577,10 @@ void SnapCoveEditorWindow::snapCoveCommitAllTextEdits()
 SnapCoveEditorWindow::~SnapCoveEditorWindow()
 {
     SnapCoveCrashHandler::recordTrace("app: editor dtor");
+    if (snapCoveInlineHost_)
+    {
+        qApp->removeEventFilter(this);
+    }
     if (snapCoveTranslateTimeoutTimer_)
     {
         snapCoveTranslateTimeoutTimer_->stop();
@@ -1449,6 +1594,12 @@ SnapCoveEditorWindow::~SnapCoveEditorWindow()
     snapCoveTranslateResultSubscription_ = -1;
     snapCoveTranslateOverlay_ = nullptr;
     snapCoveDestroyInlineSegments();
+    if (snapCoveInlineHost_)
+    {
+        snapCoveInlineHost_->hide();
+        snapCoveInlineHost_->deleteLater();
+        snapCoveInlineHost_ = nullptr;
+    }
     if (snapCoveView_)
     {
         disconnect(snapCoveView_, nullptr, this, nullptr);
@@ -1580,10 +1731,16 @@ void SnapCoveEditorWindow::snapCoveBuildInlineUi()
     root->setSizeConstraint(QLayout::SetNoConstraint);
 
     snapCoveToolBar_ = new SnapCoveAnnotationToolBar(
-        snapCoveRegistry_, snapCoveTranslation_, nullptr, true, snapCoveRequest_.allowedTools,
+        snapCoveRegistry_, snapCoveTranslation_,
+        snapCoveInlineHosted() ? static_cast<QWidget*>(snapCoveInlineHost_) : nullptr, true,
+        snapCoveRequest_.allowedTools,
         snapCovePinEditMode_ ? SnapCoveAnnotationToolBar::InlineActionProfile::PinEdit
                              : SnapCoveAnnotationToolBar::InlineActionProfile::Screenshot);
     snapCoveToolBar_->setAttribute(Qt::WA_ShowWithoutActivating, true);
+    if (snapCoveInlineHosted())
+    {
+        snapCoveToolBar_->setHostOrigin(snapCoveInlineHostOrigin());
+    }
 
     snapCoveView_ = new SnapCoveAnnotationView(snapCoveScene_, snapCoveUndoStack_, this);
     snapCoveView_->setAlignment(Qt::AlignCenter);
@@ -1638,12 +1795,20 @@ void SnapCoveEditorWindow::snapCoveBuildInlineUi()
             snapCoveInlineFrame_->raise();
         }
 
-        auto* hintOverlay =
-            new SnapCoveInlineFrameOverlay(nullptr, std::move(hintRows), false);
-        hintOverlay->setWindowFlags(Qt::Tool | Qt::FramelessWindowHint |
-                                    Qt::WindowStaysOnTopHint | Qt::WindowTransparentForInput);
-        hintOverlay->setAttribute(Qt::WA_TranslucentBackground, true);
-        hintOverlay->setAttribute(Qt::WA_ShowWithoutActivating, true);
+        auto* hintOverlay = new SnapCoveInlineFrameOverlay(
+            snapCoveInlineHosted() ? static_cast<QWidget*>(snapCoveInlineHost_) : nullptr,
+            std::move(hintRows), false);
+        if (!snapCoveInlineHosted())
+        {
+            hintOverlay->setWindowFlags(Qt::Tool | Qt::FramelessWindowHint |
+                                        Qt::WindowStaysOnTopHint | Qt::WindowTransparentForInput);
+            hintOverlay->setAttribute(Qt::WA_TranslucentBackground, true);
+            hintOverlay->setAttribute(Qt::WA_ShowWithoutActivating, true);
+        }
+        else
+        {
+            hintOverlay->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        }
         hintOverlay->resize(hintOverlay->snapCoveHintWidgetSize());
         snapCoveShortcutHintOverlay_ = hintOverlay;
         snapCovePositionShortcutHintOverlay();
@@ -1971,7 +2136,7 @@ void SnapCoveEditorWindow::snapCoveApplyFrameRectPhysical(const QRect& desiredPh
     snapCoveSyncInlineSegments();
     if (snapCoveSegments_.isEmpty())
     {
-        setGeometry(snapCoveSelectionDip_);
+        setGeometry(snapCoveInlineHostRect(snapCoveSelectionDip_));
     }
     snapCoveUpdateToolBarRefs(appliedDip);
     if (snapCoveSegments_.isEmpty())
@@ -2100,6 +2265,25 @@ bool SnapCoveEditorWindow::eventFilter(QObject* watched, QEvent* event)
 {
     if (!snapCoveInlineMode_ || !snapCoveView_ || !event)
     {
+        return QWidget::eventFilter(watched, event);
+    }
+    auto* receiver = qobject_cast<QWidget*>(watched);
+    const bool ownWidget =
+        watched == this || (receiver && (receiver == this || isAncestorOf(receiver)));
+    if (!ownWidget)
+    {
+        if (snapCoveInlineHosted() && !snapCoveForwardingKey_ &&
+            (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) &&
+            receiver && receiver->window() != window())
+        {
+            auto* keyEvent = static_cast<QKeyEvent*>(event);
+            QKeyEvent forwarded(keyEvent->type(), keyEvent->key(), keyEvent->modifiers(),
+                                keyEvent->text(), keyEvent->isAutoRepeat());
+            snapCoveForwardingKey_ = true;
+            QApplication::sendEvent(snapCoveView_, &forwarded);
+            snapCoveForwardingKey_ = false;
+            return true;
+        }
         return QWidget::eventFilter(watched, event);
     }
     if (snapCovePinEditMode_ && event->type() == QEvent::Resize &&
@@ -3202,7 +3386,18 @@ void SnapCoveEditorWindow::snapCovePin()
         snapCoveRequest_.onFinished = nullptr;
         finished(result);
     }
-    close();
+    bool deferClose = false;
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+    deferClose = snapCoveIsWaylandSession();
+#endif
+    if (deferClose)
+    {
+        QTimer::singleShot(450, this, [this] { close(); });
+    }
+    else
+    {
+        close();
+    }
 
     if (!addToHistory || !history)
     {
@@ -3740,10 +3935,18 @@ void SnapCoveEditorWindow::snapCoveResizeForDesktopRecord()
     {
         return;
     }
-    const QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
-    if (!screen)
+    QScreen* screen = nullptr;
+    if (snapCoveInlineHosted() && snapCoveInlineHost_->snapCoveTargetScreen())
     {
-        screen = QGuiApplication::primaryScreen();
+        screen = snapCoveInlineHost_->snapCoveTargetScreen();
+    }
+    else
+    {
+        screen = QGuiApplication::screenAt(QCursor::pos());
+        if (!screen)
+        {
+            screen = QGuiApplication::primaryScreen();
+        }
     }
     if (!screen)
     {
@@ -3751,13 +3954,13 @@ void SnapCoveEditorWindow::snapCoveResizeForDesktopRecord()
     }
     const QRect available = screen->geometry();
 
-    QSize target = available.size();
+    const QSize target = available.size();
     if (target.isEmpty())
     {
         return;
     }
     resize(target);
-    move(available.topLeft());
+    move(snapCoveInlineHostRect(QRect(available.topLeft(), target)).topLeft());
 }
 
 bool SnapCoveEditorWindow::snapCoveEnterDesktopRecordView(const QImage& desktopImage,
@@ -3778,7 +3981,9 @@ bool SnapCoveEditorWindow::snapCoveEnterDesktopRecordView(const QImage& desktopI
     snapCoveResetTranslateState();
     if (snapCoveInlineMode_ && snapCoveShotSavedGeometry_.isEmpty())
     {
-        snapCoveShotSavedGeometry_ = geometry();
+        snapCoveShotSavedGeometry_ = snapCoveInlineHosted()
+                                        ? geometry().translated(snapCoveInlineHostOrigin())
+                                        : geometry();
     }
     snapCoveDesktopRecordImage_ = desktopImage;
     snapCoveDesktopRecordRect_ = QRectF(selection);
@@ -3809,7 +4014,8 @@ void SnapCoveEditorWindow::snapCoveLeaveDesktopRecordView()
     snapCoveDesktopRecordImage_ = QImage();
     if (!snapCoveShotSavedGeometry_.isEmpty())
     {
-        setGeometry(snapCoveShotSavedGeometry_);
+        setGeometry(snapCoveInlineHosted() ? snapCoveInlineHostRect(snapCoveShotSavedGeometry_)
+                                           : snapCoveShotSavedGeometry_);
         snapCoveShotSavedGeometry_ = QRect();
     }
 }
@@ -4365,6 +4571,10 @@ void SnapCoveEditorWindow::closeEvent(QCloseEvent* event)
         {
             snapCoveToolBar_->setStylePanelVisible(false);
             snapCoveToolBar_->hide();
+        }
+        if (snapCoveInlineHost_)
+        {
+            snapCoveInlineHost_->hide();
         }
     };
 

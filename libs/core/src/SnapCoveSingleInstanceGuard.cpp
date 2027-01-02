@@ -165,8 +165,8 @@ bool SnapCoveSingleInstanceGuard::forwardToRunningInstance(const QStringList& ar
 
 QString SnapCoveSingleInstanceGuard::defaultServerName()
 {
-    const QString seed = QDir::homePath() + QLatin1Char('|') + qEnvironmentVariable("USERNAME") +
-                         QLatin1Char('|') + QStringLiteral("SnapCove.SingleInstance");
+    const QString seed = QDir::homePath() + QLatin1Char('|') +
+                         QStringLiteral("SnapCove.SingleInstance");
     const QByteArray hash =
         QCryptographicHash::hash(seed.toUtf8(), QCryptographicHash::Sha1).toHex().left(16);
     return QStringLiteral("SnapCove.SingleInstance.") + QString::fromLatin1(hash);

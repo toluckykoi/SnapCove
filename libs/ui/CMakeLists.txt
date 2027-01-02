@@ -11,6 +11,7 @@ add_library(snapcove_ui STATIC
     include/snapcove/SnapCoveCopyFile.h
     include/snapcove/SnapCoveAsyncCopy.h
     include/snapcove/SnapCoveSettingsDialog.h
+    include/snapcove/SnapCoveSettingsHost.h
     include/snapcove/SnapCoveHistoryDialog.h
     include/snapcove/SnapCoveQuickPasteWindow.h
     include/snapcove/SnapCovePreviewHtml.h
@@ -32,6 +33,7 @@ add_library(snapcove_ui STATIC
     include/snapcove/SnapCoveAnnotationPropertyPanel.h
     include/snapcove/SnapCoveEditorWindow.h
     include/snapcove/SnapCoveEditorService.h
+    include/snapcove/SnapCoveInlineHost.h
     include/snapcove/SnapCoveLongShotMatcher.h
     include/snapcove/SnapCoveLongShotStitcher.h
     include/snapcove/SnapCoveLongShotEncoder.h
@@ -54,6 +56,7 @@ add_library(snapcove_ui STATIC
     src/SnapCoveCopyFile.cpp
     src/SnapCoveAsyncCopy.cpp
     src/SnapCoveSettingsDialog.cpp
+    src/SnapCoveSettingsHost.cpp
     src/SnapCoveHistoryDialog.cpp
     src/SnapCoveQuickPasteWindow.cpp
     src/SnapCovePreviewHtml.cpp
@@ -74,6 +77,7 @@ add_library(snapcove_ui STATIC
     src/SnapCoveAnnotationPropertyPanel.cpp
     src/SnapCoveEditorWindow.cpp
     src/SnapCoveEditorService.cpp
+    src/SnapCoveInlineHost.cpp
     src/SnapCoveLongShotMatcher.cpp
     src/SnapCoveLongShotStitcher.cpp
     src/SnapCoveLongShotEncoder.cpp

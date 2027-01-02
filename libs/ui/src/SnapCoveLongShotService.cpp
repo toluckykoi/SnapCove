@@ -35,6 +35,7 @@
 #if defined(Q_OS_WIN)
 #include <windows.h>
 #elif defined(Q_OS_LINUX)
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveX11Support.h>
 #elif defined(Q_OS_MACOS)
 #include <snapcove/SnapCoveMacSupport.h>
@@ -1167,6 +1168,16 @@ bool SnapCoveLongShotService::begin(const SnapCoveLongShotRequest& request,
         }
         return false;
     }
+#if defined(Q_OS_LINUX)
+    if (snapCoveIsWaylandSession())
+    {
+        if (error)
+        {
+            *error = QStringLiteral("Wayland 会话暂不支持长截图（需要窗口枚举与滚轮注入）");
+        }
+        return false;
+    }
+#endif
 
     snapCoveScrollPoint_ = request.selectionPhysical.center();
     snapCoveScrollTarget_ = 0;

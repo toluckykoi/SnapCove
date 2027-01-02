@@ -10,6 +10,8 @@
 #include <snapcove/SnapCoveLog.h>
 #include <snapcove/SnapCoveScreenTopology.h>
 #if defined(Q_OS_LINUX)
+#include <snapcove/SnapCoveLinuxSession.h>
+#include <snapcove/SnapCoveWaylandCaptureBackend.h>
 #include <snapcove/SnapCoveX11CaptureBackend.h>
 #elif defined(Q_OS_MACOS)
 #include <snapcove/SnapCoveMacCaptureBackend.h>
@@ -32,7 +34,7 @@ namespace
 QString snapCoveCaptureBackendName()
 {
 #if defined(Q_OS_LINUX)
-    return QStringLiteral("X11");
+    return snapCoveIsWaylandSession() ? QStringLiteral("Wayland") : QStringLiteral("X11");
 #elif defined(Q_OS_MACOS)
     return QStringLiteral("ScreenCaptureKit");
 #else
@@ -46,6 +48,7 @@ SnapCovePlatformCaptureService::SnapCovePlatformCaptureService()
     : snapCoveCoordinator_(std::make_unique<SnapCoveCaptureCoordinator>())
 {
 #if defined(Q_OS_LINUX)
+    snapCoveCoordinator_->addBackend(std::make_unique<SnapCoveWaylandCaptureBackend>());
     snapCoveCoordinator_->addBackend(std::make_unique<SnapCoveX11CaptureBackend>());
 #elif defined(Q_OS_MACOS)
 

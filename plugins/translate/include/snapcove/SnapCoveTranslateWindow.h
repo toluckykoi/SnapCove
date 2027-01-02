@@ -35,6 +35,7 @@ namespace snapcove
 class SnapCoveConfigServiceInterface;
 class SnapCoveOcrService;
 class SnapCoveTranslationInterface;
+class SnapCoveTranslateHost;
 class SnapCoveTranslateService;
 
 class SnapCoveTranslateWindow final : public QWidget
@@ -63,6 +64,11 @@ class SnapCoveTranslateWindow final : public QWidget
     void snapCoveSetOpenSettingsCallback(std::function<void()> callback);
     void snapCoveSetRetakeCallback(std::function<bool()> callback);
     void snapCoveSetStayOnTop(bool stayOnTop);
+    bool snapCoveIsHosted() const;
+    QRect snapCoveGlobalGeometry() const;
+    void snapCoveSetGlobalGeometry(const QRect& geometry);
+    void snapCoveMoveGlobal(const QPoint& topLeft);
+    void snapCoveApplyGlobalGeometry();
     QString snapCoveSourceText() const;
     QString snapCoveTranslatedText() const;
     QString snapCoveStatusText() const;
@@ -168,6 +174,9 @@ class SnapCoveTranslateWindow final : public QWidget
     QPushButton* snapCoveClearButton_ = nullptr;
     std::function<void()> snapCoveOpenSettingsCallback_;
     std::function<bool()> snapCoveRetakeCallback_;
+    QRect snapCoveGlobalRect_;
+    bool snapCoveDragActive_ = false;
+    QPoint snapCoveDragOffset_;
 };
 
 } // namespace snapcove

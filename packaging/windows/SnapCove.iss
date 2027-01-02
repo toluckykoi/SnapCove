@@ -10,7 +10,7 @@
 
 
 #define MyAppName "SnapCove"
-#define MyAppVersion "1.0.10"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "SnapCove"
 #define MyAppExeName "SnapCove.exe"
 #define MyAppAssocName "SnapCove"

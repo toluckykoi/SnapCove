@@ -73,6 +73,8 @@ class SnapCoveAnnotationToolBar final : public QWidget
     bool isArrangeManual() const;
     void resetArrange();
     void raiseBar();
+    void setHostOrigin(const QPoint& globalOrigin);
+    bool isHosted() const;
 
     SnapCoveAnnotationPropertyPanel* stylePanel() const;
     void setStyleAvailable(bool available);
@@ -204,6 +206,7 @@ class SnapCoveAnnotationToolBar final : public QWidget
     QTimer* snapCoveReadjustTimer_ = nullptr;
     bool snapCoveApplyingTheme_ = false;
     QPoint snapCoveDragOffset_;
+    QPoint snapCoveHostOrigin_;
     QWidget* snapCoveMoveMarker_ = nullptr;
 };
 

@@ -19,6 +19,7 @@
 
 #include <mutex>
 #elif defined(Q_OS_LINUX)
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveX11Support.h>
 
 #include <mutex>
@@ -230,6 +231,14 @@ class SnapCoveInputEventHook::Impl
         snapCoveMouseEventHook.store(hook, std::memory_order_release);
         return true;
 #elif defined(Q_OS_LINUX)
+        if (snapcove::snapCoveIsWaylandSession())
+        {
+            if (error)
+            {
+                *error = QStringLiteral("Wayland 会话不支持全局鼠标钩子");
+            }
+            return false;
+        }
         uninstallMouse();
         {
             std::lock_guard<std::mutex> lock(snapCoveMutex_);
@@ -448,6 +457,14 @@ class SnapCoveInputEventHook::Impl
         snapCoveKeyboardEventHook.store(hook, std::memory_order_release);
         return true;
 #elif defined(Q_OS_LINUX)
+        if (snapcove::snapCoveIsWaylandSession())
+        {
+            if (error)
+            {
+                *error = QStringLiteral("Wayland 会话不支持全局键盘钩子");
+            }
+            return false;
+        }
         uninstallKeyboard();
         {
             std::lock_guard<std::mutex> lock(snapCoveMutex_);

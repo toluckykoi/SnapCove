@@ -25,6 +25,7 @@
 #elif defined(Q_OS_MACOS)
 #include <snapcove/SnapCoveMacSupport.h>
 #elif defined(Q_OS_LINUX)
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveX11Support.h>
 #endif
 
@@ -147,7 +148,9 @@ QPoint SnapCovePlatformService::cursorPositionPhysical() const
 
     return snapcove::mac::cursorPosition();
 #elif defined(Q_OS_LINUX)
-    if (snapcove::x11::available())
+    const bool waylandPlatform =
+        QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+    if (!waylandPlatform && snapcove::x11::available())
     {
         return snapcove::x11::cursorPosition();
     }
@@ -176,6 +179,10 @@ bool SnapCovePlatformService::uiAutomationPending() const
 bool SnapCovePlatformService::windowCompositingAvailable() const
 {
 #if defined(Q_OS_LINUX)
+    if (snapcove::snapCoveIsWaylandSession())
+    {
+        return true;
+    }
     return snapcove::x11::compositingAvailable();
 #else
     return true;
@@ -334,6 +341,10 @@ quintptr SnapCovePlatformService::windowHandleAtPhysical(const QPoint& physicalP
 
     return snapcove::mac::windowAt(physicalPoint, false);
 #elif defined(Q_OS_LINUX)
+    if (snapcove::snapCoveIsWaylandSession())
+    {
+        return 0;
+    }
     return snapcove::x11::windowAt(physicalPoint, false, true);
 #else
     Q_UNUSED(physicalPoint)
@@ -374,6 +385,10 @@ QRect SnapCovePlatformService::windowContentRectPhysical(quintptr nativeHandle) 
 
     return snapcove::mac::clientRect(nativeHandle);
 #elif defined(Q_OS_LINUX)
+    if (snapcove::snapCoveIsWaylandSession())
+    {
+        return {};
+    }
     return snapcove::x11::contentRect(nativeHandle);
 #else
     Q_UNUSED(nativeHandle)
@@ -412,6 +427,10 @@ QRect SnapCovePlatformService::windowFrameRectPhysical(quintptr nativeHandle) co
 
     return snapcove::mac::frameRect(nativeHandle);
 #elif defined(Q_OS_LINUX)
+    if (snapcove::snapCoveIsWaylandSession())
+    {
+        return {};
+    }
     return snapcove::x11::frameRect(nativeHandle);
 #else
     Q_UNUSED(nativeHandle)
@@ -436,7 +455,10 @@ SnapCovePlatformService::ownTopLevelHandlesIntersecting(const QRect& physicalRec
 #elif defined(Q_OS_MACOS)
     results = snapcove::mac::windowsIntersecting(physicalRect, true);
 #elif defined(Q_OS_LINUX)
-    results = snapcove::x11::windowsIntersecting(physicalRect, true);
+    if (!snapcove::snapCoveIsWaylandSession())
+    {
+        results = snapcove::x11::windowsIntersecting(physicalRect, true);
+    }
 #else
     Q_UNUSED(physicalRect)
 #endif
@@ -516,6 +538,12 @@ bool SnapCovePlatformService::ensureWindowForeground(quintptr windowHandle)
                           .arg(reinterpret_cast<quintptr>(root)));
     return ok;
 #elif defined(Q_OS_LINUX)
+    if (snapcove::snapCoveIsWaylandSession())
+    {
+        SNAPCOVE_LOG_WARN(logcategory::Platform,
+                          QStringLiteral("前台切换失败: Wayland 会话不支持切换其他应用窗口"));
+        return false;
+    }
     if (windowHandle == 0)
     {
         SNAPCOVE_LOG_WARN(logcategory::Platform, QStringLiteral("前台切换失败: 目标窗口句柄无效"));
@@ -614,6 +642,14 @@ bool SnapCovePlatformService::sendScrollLines(quintptr windowHandle, int lines, 
     }
     return true;
 #elif defined(Q_OS_LINUX)
+    if (snapcove::snapCoveIsWaylandSession())
+    {
+        if (error)
+        {
+            *error = QStringLiteral("Wayland 会话不支持向指定窗口发送滚动事件");
+        }
+        return false;
+    }
     if (windowHandle == 0)
     {
         if (error)
@@ -739,6 +775,14 @@ bool SnapCovePlatformService::sendScrollWheelToWindow(quintptr windowHandle,
 #elif defined(Q_OS_LINUX)
     Q_UNUSED(windowHandle)
 
+    if (snapcove::snapCoveIsWaylandSession())
+    {
+        if (error)
+        {
+            *error = QStringLiteral("Wayland 会话不支持向指定窗口注入滚轮事件");
+        }
+        return false;
+    }
     const int wheelNotches = axis == SnapCoveScrollAxis::Horizontal ? notches : -notches;
     return snapcove::x11::sendWheelAt(physicalPoint, wheelNotches,
                                       axis == SnapCoveScrollAxis::Horizontal, error);
@@ -878,6 +922,14 @@ bool SnapCovePlatformService::sendScrollWheelInput(const QPoint& physicalPoint, 
     }
     return true;
 #elif defined(Q_OS_LINUX)
+    if (snapcove::snapCoveIsWaylandSession())
+    {
+        if (error)
+        {
+            *error = QStringLiteral("Wayland 会话不支持注入滚轮事件");
+        }
+        return false;
+    }
     auto hitIsOwn = [](const QPoint& point)
     {
         const quintptr hit = snapcove::x11::windowAt(point, true, true);
@@ -968,6 +1020,16 @@ bool SnapCovePlatformService::installWheelHook(
     std::function<void(int delta, const QPoint& point, SnapCoveScrollAxis axis)> handler,
     QString* error)
 {
+#if defined(Q_OS_LINUX)
+    if (snapcove::snapCoveIsWaylandSession())
+    {
+        if (error)
+        {
+            *error = QStringLiteral("Wayland 会话不支持全局滚轮钩子");
+        }
+        return false;
+    }
+#endif
     if (!snapCoveMouseHook_)
     {
         if (error)

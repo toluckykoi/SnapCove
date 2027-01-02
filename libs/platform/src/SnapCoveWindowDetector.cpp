@@ -21,6 +21,7 @@
 #include <dwmapi.h>
 #include <windows.h>
 #elif defined(Q_OS_LINUX)
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveX11Support.h>
 
 #include <unistd.h>
@@ -458,6 +459,10 @@ bool SnapCoveWindowDetector::windowAtPhysical(const QPoint& point, SnapCoveWindo
         return false;
     }
     *window = SnapCoveWindowInfo{};
+    if (snapcove::snapCoveIsWaylandSession())
+    {
+        return false;
+    }
     if (!snapcove::x11::available())
     {
         return false;
@@ -563,6 +568,10 @@ bool SnapCoveWindowDetector::windowAtPhysical(const QPoint& point, SnapCoveWindo
 
 QRect SnapCoveWindowDetector::framePhysical(quintptr nativeHandle)
 {
+    if (snapcove::snapCoveIsWaylandSession())
+    {
+        return {};
+    }
     return snapcove::x11::contentRect(nativeHandle);
 }
 

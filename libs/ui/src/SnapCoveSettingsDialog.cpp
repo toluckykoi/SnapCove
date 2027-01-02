@@ -15,6 +15,7 @@
 #include <snapcove/SnapCoveFloatingBar.h>
 #include <snapcove/SnapCoveLog.h>
 #include <snapcove/SnapCovePopupComboBox.h>
+#include <snapcove/SnapCoveSettingsHost.h>
 #include <snapcove/SnapCoveTranslateService.h>
 #include <snapcove/SnapCoveTranslateTypes.h>
 #include <snapcove/SnapCoveTranslationInterface.h>
@@ -61,6 +62,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPen>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadialGradient>
@@ -92,6 +95,36 @@ namespace
 
 constexpr int snapCoveSettingsRowHeight = 36;
 constexpr int snapCoveSettingsRowSpacing = 4;
+
+QCursor snapCoveMoveCursor()
+{
+    constexpr int kSize = 24;
+    QPixmap pixmap(kSize, kSize);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    const auto triangle = [](qreal ax, qreal ay, qreal bx, qreal by, qreal cx, qreal cy)
+    {
+        QPainterPath path;
+        path.moveTo(ax, ay);
+        path.lineTo(bx, by);
+        path.lineTo(cx, cy);
+        path.closeSubpath();
+        return path;
+    };
+    QPainterPath cross;
+    cross.addRoundedRect(QRectF(6.4, 10.3, 11.2, 3.4), 1.0, 1.0);
+    cross.addRoundedRect(QRectF(10.3, 6.4, 3.4, 11.2), 1.0, 1.0);
+    cross = cross.united(triangle(2.0, 12.0, 7.2, 8.2, 7.2, 15.8));
+    cross = cross.united(triangle(22.0, 12.0, 16.8, 8.2, 16.8, 15.8));
+    cross = cross.united(triangle(12.0, 2.0, 8.2, 7.2, 15.8, 7.2));
+    cross = cross.united(triangle(12.0, 22.0, 8.2, 16.8, 15.8, 16.8));
+    painter.setPen(QPen(QColor(24, 24, 28), 1.1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(QColor(255, 255, 255));
+    painter.drawPath(cross.simplified());
+    painter.end();
+    return QCursor(pixmap, 12, 12);
+}
 
 QColor snapCoveAboutAccentColor(const SnapCoveUiTheme& theme)
 {
@@ -383,6 +416,24 @@ QString snapCoveSettingsStyleSheet(const SnapCoveUiTheme& theme)
     QString style = QStringLiteral(
         "QDialog { background: @CONTENT@; }"
         "SnapCoveSettingsDialog { background: @CONTENT@; }"
+        "#snapCoveSettingsTitleBar {"
+        "  background: @SIDEBAR@;"
+        "  border-bottom: 1px solid @BORDER@;"
+        "}"
+        "#snapCoveSettingsTitleLabel {"
+        "  color: @TEXT@;"
+        "  background: transparent;"
+        "  font-size: 13px;"
+        "  font-weight: 600;"
+        "}"
+        "QPushButton#snapCoveSettingsCloseButton {"
+        "  background: transparent;"
+        "  border: none;"
+        "  border-radius: 6px;"
+        "  padding: 0;"
+        "}"
+        "QPushButton#snapCoveSettingsCloseButton:hover { background: @SIDEBAR_HOVER@; }"
+        "QPushButton#snapCoveSettingsCloseButton:pressed { background: @PRESSED@; }"
         "QWidget[snapCoveSidePanel=\"true\"] {"
         "  background: @SIDEBAR@;"
         "  border-right: 1px solid @BORDER@;"
@@ -1011,10 +1062,25 @@ class SnapCoveSettingsComboDelegate final : public QStyledItemDelegate
 class SnapCoveSettingsComboPopup final : public QFrame
 {
   public:
-    explicit SnapCoveSettingsComboPopup(QComboBox* combo)
+    static SnapCoveSettingsHost* snapCoveHostOf(QWidget* widget)
+    {
+        for (QWidget* current = widget; current; current = current->parentWidget())
+        {
+            if (auto* host = qobject_cast<SnapCoveSettingsHost*>(current))
+            {
+                return host;
+            }
+        }
+        return nullptr;
+    }
 
-        : QFrame(combo, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
-                            Qt::NoDropShadowWindowHint),
+    explicit SnapCoveSettingsComboPopup(QComboBox* combo)
+        : QFrame(snapCoveHostOf(combo) ? static_cast<QWidget*>(snapCoveHostOf(combo))
+                                       : static_cast<QWidget*>(combo),
+                 snapCoveHostOf(combo)
+                     ? Qt::WindowFlags(Qt::Widget)
+                     : Qt::WindowFlags(Qt::Tool | Qt::FramelessWindowHint |
+                                       Qt::WindowStaysOnTopHint | Qt::NoDropShadowWindowHint)),
           snapCoveCombo_(combo)
     {
         setObjectName(QStringLiteral("snapCoveSettingsComboPopup"));
@@ -1109,7 +1175,7 @@ class SnapCoveSettingsComboPopup final : public QFrame
         snapCoveDelegate_->snapCoveSetSelectedRow(current);
         snapCoveList_->setCurrentIndex(currentIndex);
 
-        const QRect comboRect(combo->mapToGlobal(QPoint(0, 0)), combo->size());
+        const QRect comboRect = snapCoveGlobalRectOf(combo);
         const int marginsV = snapCoveComboVerticalMargins();
         const int marginsH = snapCoveComboHorizontalMargins();
         const int shadowBottom = int(snapCoveSettingsComboShadowBottom);
@@ -1119,7 +1185,12 @@ class SnapCoveSettingsComboPopup final : public QFrame
         int width = qMax(comboRect.width(), 120) + marginsH;
 
         QRect available(0, 0, 1920, 1080);
-        if (const QScreen* screen = QGuiApplication::screenAt(comboRect.center()))
+        SnapCoveSettingsHost* host = snapCoveHost();
+        if (host)
+        {
+            available = QRect(host->snapCoveGlobalOrigin(), host->size());
+        }
+        else if (const QScreen* screen = QGuiApplication::screenAt(comboRect.center()))
         {
             available = screen->availableGeometry();
         }
@@ -1169,10 +1240,20 @@ class SnapCoveSettingsComboPopup final : public QFrame
 
         snapCoveList_->setFixedHeight(listHeight);
         resize(width, height);
-        move(x, y);
-        show();
-        raise();
-        snapcove::setWindowTopmost(quintptr(winId()), true);
+        if (host)
+        {
+            move(host->snapCoveMapFromGlobal(QPoint(x, y)));
+            show();
+            raise();
+            host->snapCoveRefreshMask();
+        }
+        else
+        {
+            move(x, y);
+            show();
+            raise();
+            snapcove::setWindowTopmost(quintptr(winId()), true);
+        }
         snapCoveList_->scrollTo(currentIndex, QAbstractItemView::EnsureVisible);
     }
 
@@ -1310,14 +1391,45 @@ class SnapCoveSettingsComboPopup final : public QFrame
     }
 
   private:
+    SnapCoveSettingsHost* snapCoveHost() const
+    {
+        return qobject_cast<SnapCoveSettingsHost*>(parentWidget());
+    }
+
+    QRect snapCoveGlobalRectOf(const QWidget* widget) const
+    {
+        if (!widget)
+        {
+            return {};
+        }
+        if (auto* host = snapCoveHost())
+        {
+            return QRect(host->snapCoveMapToGlobal(widget->mapTo(host, QPoint(0, 0))),
+                         widget->size());
+        }
+        return QRect(widget->mapToGlobal(QPoint(0, 0)), widget->size());
+    }
+
+    QRect snapCoveCursorRectOf(const QWidget* widget) const
+    {
+        if (!widget)
+        {
+            return {};
+        }
+        if (auto* host = snapCoveHost())
+        {
+            return QRect(widget->mapTo(host, QPoint(0, 0)), widget->size());
+        }
+        return QRect(widget->mapToGlobal(QPoint(0, 0)), widget->size());
+    }
+
     bool snapCoveContains(const QWidget* widget) const
     {
         if (!widget || !widget->isVisible())
         {
             return false;
         }
-        const QRect rect(widget->mapToGlobal(QPoint(0, 0)), widget->size());
-        return rect.contains(QCursor::pos());
+        return snapCoveCursorRectOf(widget).contains(QCursor::pos());
     }
 
     void snapCoveMoveActiveRow(int step)
@@ -1383,6 +1495,12 @@ class SnapCoveSettingsComboBox final : public QComboBox
     explicit SnapCoveSettingsComboBox(QWidget* parent = nullptr) : QComboBox(parent)
     {
         setCursor(Qt::PointingHandCursor);
+    }
+
+    ~SnapCoveSettingsComboBox() override
+    {
+        delete snapCovePopup_;
+        snapCovePopup_ = nullptr;
     }
 
     void snapCoveSetTheme(const SnapCoveUiTheme& theme)
@@ -1600,18 +1718,57 @@ SnapCoveSettingsDialog::SnapCoveSettingsDialog(SnapCoveConfigServiceInterface* c
     : QDialog(parent), snapCoveConfig_(config), snapCoveTranslation_(translation),
       snapCoveClipboard_(clipboard)
 {
-    setWindowTitle(snapCoveText(QStringLiteral("settings.title"), QStringLiteral("SnapCove 设置")));
+    const bool hosted = qobject_cast<SnapCoveSettingsHost*>(parent) != nullptr;
+    if (hosted)
+    {
+        setWindowFlags(Qt::Widget);
+    }
+    const QString windowTitle =
+        snapCoveText(QStringLiteral("settings.title"), QStringLiteral("SnapCove 设置"));
+    setWindowTitle(windowTitle);
     int preferredHeight = 623;
     if (const QScreen* primaryScreen = QGuiApplication::primaryScreen())
     {
         preferredHeight =
             std::clamp(primaryScreen->availableGeometry().height() - 140, 600, preferredHeight);
     }
+    if (hosted)
+    {
+        preferredHeight += 36;
+    }
     resize(855, preferredHeight);
 
     auto* outerLayout = new QVBoxLayout(this);
     outerLayout->setContentsMargins(0, 0, 0, 0);
     outerLayout->setSpacing(0);
+
+    if (hosted)
+    {
+        auto* titleBar = new QWidget(this);
+        titleBar->setObjectName(QStringLiteral("snapCoveSettingsTitleBar"));
+        titleBar->setFixedHeight(36);
+        titleBar->setCursor(snapCoveMoveCursor());
+        auto* titleLayout = new QHBoxLayout(titleBar);
+        titleLayout->setContentsMargins(14, 0, 8, 0);
+        titleLayout->setSpacing(6);
+        auto* titleLabel = new QLabel(windowTitle, titleBar);
+        titleLabel->setObjectName(QStringLiteral("snapCoveSettingsTitleLabel"));
+        titleLabel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        titleLayout->addWidget(titleLabel);
+        titleLayout->addStretch(1);
+        auto* closeButton = new QPushButton(titleBar);
+        closeButton->setObjectName(QStringLiteral("snapCoveSettingsCloseButton"));
+        closeButton->setFixedSize(28, 28);
+        closeButton->setIconSize(QSize(14, 14));
+        closeButton->setCursor(Qt::PointingHandCursor);
+        closeButton->setFlat(true);
+        closeButton->setAutoDefault(false);
+        closeButton->setToolTip(snapCoveText(QStringLiteral("settings.close"), QStringLiteral("关闭")));
+        connect(closeButton, &QPushButton::clicked, this, &QDialog::reject);
+        titleLayout->addWidget(closeButton);
+        titleBar->installEventFilter(this);
+        outerLayout->addWidget(titleBar);
+    }
 
     auto* bodyLayout = new QHBoxLayout();
     bodyLayout->setContentsMargins(0, 0, 0, 0);
@@ -1823,6 +1980,62 @@ SnapCoveSettingsDialog::~SnapCoveSettingsDialog()
     }
     delete snapCoveTestBridge_;
     snapCoveTestBridge_ = nullptr;
+}
+
+bool SnapCoveSettingsDialog::snapCoveIsHosted() const
+{
+    return qobject_cast<SnapCoveSettingsHost*>(parentWidget()) != nullptr;
+}
+
+QRect SnapCoveSettingsDialog::snapCoveGlobalGeometry() const
+{
+    if (auto* host = qobject_cast<SnapCoveSettingsHost*>(parentWidget()))
+    {
+        if (snapCoveGlobalRect_.isValid())
+        {
+            return snapCoveGlobalRect_;
+        }
+        return QRect(host->snapCoveMapToGlobal(pos()), size());
+    }
+    return geometry();
+}
+
+void SnapCoveSettingsDialog::snapCoveSetGlobalGeometry(const QRect& geometry)
+{
+    if (!geometry.isValid())
+    {
+        return;
+    }
+    snapCoveGlobalRect_ = geometry;
+    snapCoveApplyGlobalGeometry();
+}
+
+void SnapCoveSettingsDialog::snapCoveApplyGlobalGeometry()
+{
+    if (auto* host = qobject_cast<SnapCoveSettingsHost*>(parentWidget()))
+    {
+        if (snapCoveGlobalRect_.isValid())
+        {
+            setGeometry(QRect(host->snapCoveMapFromGlobal(snapCoveGlobalRect_.topLeft()),
+                              snapCoveGlobalRect_.size()));
+        }
+        return;
+    }
+    if (snapCoveGlobalRect_.isValid())
+    {
+        setGeometry(snapCoveGlobalRect_);
+    }
+}
+
+void SnapCoveSettingsDialog::showEvent(QShowEvent* event)
+{
+    if (snapCoveIsHosted())
+    {
+        snapCoveApplyGlobalGeometry();
+        QWidget::showEvent(event);
+        return;
+    }
+    QDialog::showEvent(event);
 }
 
 void SnapCoveSettingsDialog::accept()
@@ -3380,6 +3593,11 @@ void SnapCoveSettingsDialog::snapCoveApplyTheme()
         cancelButton->setIcon(
             snapCoveAnnotationIcon(QStringLiteral("close"), theme.muted, 14));
     }
+    if (auto* closeButton =
+            findChild<QPushButton*>(QStringLiteral("snapCoveSettingsCloseButton")))
+    {
+        closeButton->setIcon(snapCoveAnnotationIcon(QStringLiteral("close"), theme.muted, 14));
+    }
     for (QSlider* slider : findChildren<QSlider*>())
     {
         if (auto* settingsSlider = dynamic_cast<SnapCoveSettingsSlider*>(slider))
@@ -3495,6 +3713,40 @@ bool SnapCoveSettingsDialog::event(QEvent* event)
         break;
     }
     return QDialog::event(event);
+}
+
+bool SnapCoveSettingsDialog::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched && watched->objectName() == QLatin1String("snapCoveSettingsTitleBar"))
+    {
+        if (event->type() == QEvent::MouseButtonPress)
+        {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            if (mouse->button() == Qt::LeftButton && snapCoveIsHosted())
+            {
+                snapCoveDragActive_ = true;
+                snapCoveDragOffset_ =
+                    mouse->globalPosition().toPoint() - snapCoveGlobalGeometry().topLeft();
+                return true;
+            }
+        }
+        else if (event->type() == QEvent::MouseMove && snapCoveDragActive_)
+        {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            if (mouse->buttons() & Qt::LeftButton)
+            {
+                snapCoveSetGlobalGeometry(
+                    QRect(mouse->globalPosition().toPoint() - snapCoveDragOffset_, size()));
+                return true;
+            }
+        }
+        else if (event->type() == QEvent::MouseButtonRelease && snapCoveDragActive_)
+        {
+            snapCoveDragActive_ = false;
+            return true;
+        }
+    }
+    return QDialog::eventFilter(watched, event);
 }
 
 void SnapCoveSettingsDialog::snapCoveResetCurrentPage()

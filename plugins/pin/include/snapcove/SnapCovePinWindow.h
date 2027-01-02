@@ -36,6 +36,13 @@ class SnapCovePinWindow final : public QWidget
     explicit SnapCovePinWindow(QWidget* parent = nullptr);
     ~SnapCovePinWindow() override;
 
+    bool snapCoveIsHosted() const;
+    QRect snapCoveGlobalGeometry() const;
+    void snapCoveSetGlobalGeometry(const QRect& geometry);
+    void snapCoveMoveGlobal(const QPoint& topLeft);
+    void snapCoveApplyGlobalGeometry();
+    QPoint snapCoveMapToGlobalPoint(const QPoint& localPos) const;
+
     void snapCoveSetContent(const QImage& displayImage, const QImage& baseImage,
                             const QString& annotationJson);
     QImage snapCoveDisplayImage() const;
@@ -239,9 +246,12 @@ class SnapCovePinWindow final : public QWidget
 
     bool snapCoveMoving_ = false;
     bool snapCoveResizing_ = false;
+    bool snapCoveSystemDragActive_ = false;
+    QPoint snapCoveSystemDragOrigin_;
     bool snapCoveEditing_ = false;
     Qt::Edges snapCoveResizeEdges_;
     QPoint snapCovePressGlobal_;
+    QRect snapCoveGlobalRect_;
     QPoint snapCoveMoveOffset_;
     QRect snapCoveStartGeometry_;
     QSize snapCoveStartContentSize_;

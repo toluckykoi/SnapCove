@@ -55,7 +55,9 @@
 #include <snapcove/SnapCoveQuickPasteWindow.h>
 #include <snapcove/SnapCoveRecordService.h>
 #include <snapcove/SnapCoveRecordWindow.h>
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveSettingsDialog.h>
+#include <snapcove/SnapCoveSettingsHost.h>
 #include <snapcove/SnapCoveSingleInstanceGuard.h>
 #include <snapcove/SnapCoveStorageService.h>
 #include <snapcove/SnapCoveThemeService.h>
@@ -803,6 +805,13 @@ void SnapCoveApplication::snapCoveExecuteForwardedCommand(const QStringList& arg
         }
         return;
     }
+    const QString triggerActionId =
+        snapCoveArgumentValue(arguments, QStringLiteral("--trigger-action"));
+    if (!triggerActionId.isEmpty() && snapCoveActions_)
+    {
+        snapCoveActions_->trigger(triggerActionId);
+        return;
+    }
     if (snapCoveActions_)
     {
         if (arguments.contains(QStringLiteral("--capture-fullscreen")))
@@ -969,6 +978,8 @@ void SnapCoveApplication::shutdown()
     snapCoveShuttingDown_ = true;
 
     snapCoveCloseDialogs();
+    qDeleteAll(snapCoveSettingsHosts_);
+    snapCoveSettingsHosts_.clear();
     snapCoveWaitForAsyncCopies();
     if (snapCovePrewarmFuture_.isRunning())
     {
@@ -2374,6 +2385,23 @@ void SnapCoveApplication::snapCoveApplyShortcutState()
     }
 }
 
+SnapCoveSettingsHost* SnapCoveApplication::snapCoveSettingsHostForScreen(QScreen* screen)
+{
+    if (!screen)
+    {
+        return nullptr;
+    }
+    SnapCoveSettingsHost* host = snapCoveSettingsHosts_.value(screen, nullptr);
+    if (host)
+    {
+        return host;
+    }
+    host = new SnapCoveSettingsHost(screen);
+    host->setGeometry(screen->geometry());
+    snapCoveSettingsHosts_.insert(screen, host);
+    return host;
+}
+
 void SnapCoveApplication::snapCoveOpenSettings()
 {
     if (!snapCoveConfig_ || !snapCoveTranslation_ || snapCoveShuttingDown_)
@@ -2382,18 +2410,41 @@ void SnapCoveApplication::snapCoveOpenSettings()
     }
     if (snapCoveOverlay_ && snapCoveOverlay_->isActive())
     {
-        return;
+        SNAPCOVE_LOG_INFO(logcategory::Overlay,
+                          QStringLiteral("打开设置前取消当前截图会话"));
+        snapCoveOverlay_->cancelActive();
     }
     if (snapCoveSettingsDialog_)
     {
         snapCoveSettingsDialog_->show();
+        if (auto* existing = qobject_cast<SnapCoveSettingsDialog*>(snapCoveSettingsDialog_.data()))
+        {
+            if (auto* host = qobject_cast<SnapCoveSettingsHost*>(existing->parentWidget()))
+            {
+                host->snapCoveRefreshMask();
+            }
+        }
         snapCoveSettingsDialog_->raise();
         snapCoveSettingsDialog_->activateWindow();
         return;
     }
 
+    QWidget* parent = nullptr;
+    SnapCoveSettingsHost* host = nullptr;
+    QScreen* targetScreen = nullptr;
+    if (snapCoveIsWaylandSession())
+    {
+        targetScreen = QGuiApplication::screenAt(QCursor::pos());
+        if (!targetScreen)
+        {
+            targetScreen = QGuiApplication::primaryScreen();
+        }
+        host = snapCoveSettingsHostForScreen(targetScreen);
+        parent = host;
+    }
+
     auto* dialog = new SnapCoveSettingsDialog(snapCoveConfig_.get(), snapCoveTranslation_.get(),
-                                              nullptr, snapCoveClipboard_.get());
+                                              parent, snapCoveClipboard_.get());
     dialog->setAttribute(Qt::WA_DeleteOnClose, true);
     snapCoveSettingsDialog_ = dialog;
     connect(dialog, &QDialog::accepted, this,
@@ -2412,7 +2463,27 @@ void SnapCoveApplication::snapCoveOpenSettings()
                                       QStringLiteral("设置保存失败: %1").arg(flushError));
                 }
             });
+    if (host && targetScreen)
+    {
+        QRect available = targetScreen->availableGeometry();
+        if (!available.isValid() || available.isEmpty())
+        {
+            available = targetScreen->geometry();
+        }
+        const QSize size = dialog->size();
+        int x = available.x() + (available.width() - size.width()) / 2;
+        int y = available.y() + (available.height() - size.height()) / 2;
+        x = qBound(available.left(), x,
+                   qMax(available.left(), available.right() - size.width() + 1));
+        y = qBound(available.top(), y,
+                   qMax(available.top(), available.bottom() - size.height() + 1));
+        dialog->snapCoveSetGlobalGeometry(QRect(QPoint(x, y), size));
+    }
     dialog->show();
+    if (host)
+    {
+        host->snapCoveRefreshMask();
+    }
     dialog->raise();
     dialog->activateWindow();
 }

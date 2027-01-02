@@ -89,6 +89,7 @@ class SnapCoveOcrWorker final : public QObject
         }
         QString error;
         const SnapCoveOcrResult result = snapCoveEngine_.recognize(image, &error);
+        snapcove::snapCoveTrimProcessMemory();
         if (token->canceled.load(std::memory_order_acquire))
         {
             emit snapCoveCanceled(jobId, generation);
@@ -314,18 +315,28 @@ void SnapCoveOcrService::snapCoveCheckIdle()
     {
         return;
     }
+    qint64 idleMs = 20000;
+    int idleSeconds = 0;
     bool ok = false;
-    int idleMinutes = qEnvironmentVariableIntValue("SNAPCOVE_OCR_IDLE_UNLOAD_MINUTES", &ok);
-    if (!ok)
+    idleSeconds = qEnvironmentVariableIntValue("SNAPCOVE_OCR_IDLE_UNLOAD_SECONDS", &ok);
+    if (ok)
     {
-        idleMinutes = 1;
+        idleMs = qint64(qMax(0, idleSeconds)) * 1000;
     }
-    if (idleMinutes <= 0)
+    else
+    {
+        int idleMinutes = qEnvironmentVariableIntValue("SNAPCOVE_OCR_IDLE_UNLOAD_MINUTES", &ok);
+        if (ok)
+        {
+            idleMs = qint64(qMax(0, idleMinutes)) * 60000;
+        }
+    }
+    if (idleMs <= 0)
     {
         return;
     }
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    if (snapCoveLastRequestMs_ <= 0 || now - snapCoveLastRequestMs_ < qint64(idleMinutes) * 60000)
+    if (snapCoveLastRequestMs_ <= 0 || now - snapCoveLastRequestMs_ < idleMs)
     {
         return;
     }

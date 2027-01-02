@@ -5,7 +5,7 @@
 ## 通用要求
 
 - **CMake** ≥ 3.21，**Ninja**，**C++20** 编译器。
-- **Qt 6.5.3**：Core / Gui / Widgets / Network / Sql / PrintSupport / Concurrent / Qml；测试构建另需 Test，Linux 录屏另需 Multimedia。
+- **Qt 6.5.3**：Core / Gui / Widgets / Network / Sql / PrintSupport / Concurrent / Qml；测试构建另需 Test，Linux 录屏另需 Multimedia，Linux 另需 DBus（以及 Qt Wayland 平台插件）。
 - 第三方依赖按平台存放在 `third_party/<platform>/`（`windows` / `linux` / `macos`），CMake 只查找当前平台目录，不探测系统 OpenCV / FFmpeg。
 - OCR 模型位于 `third_party/ocr-models/rapidocr/`，随仓库分发并复制到运行目录 `models/rapidocr/`；缺少模型时配置直接失败，不会降级使用低精度模型。模型缺失或损坏时可重新下载：
 
@@ -19,21 +19,24 @@ scripts/download-ocr-models.sh      # macOS / Linux
 
 - 三端构建脚本均为三种模式：不带参数只编译正式主程序（`SNAPCOVE_BUILD_TESTS=OFF`）；`-Test` / `--test` 编译测试与调试工具并运行 `ctest`；`-Package` / `--package` 在正式构建后调用对应打包脚本。测试与打包互斥，同时传入会报错退出。
 
-## Linux / X11
+## Linux / X11 与 Wayland
 
-当前 Linux 适配面向 **X11 会话**（Xorg 或 XWayland 的 X11 后端），不使用原生 Wayland 采集协议。已在 Ubuntu 22.04 + Qt 6.5.3 + GCC 11 验证。
+Linux 同时适配 **X11 会话**（Xorg 或 XWayland 的 X11 后端）与 **Wayland 会话**（GNOME / KDE Plasma / Sway、Hyprland 等 wlroots 系 / 任意实现 XDG 门户的桌面）。GNOME 42 路径已在 Ubuntu 22.04 + Qt 6.5.3 + GCC 11 下实测验证；KDE 与 wlroots 路径按对应接口实现（KWin ScreenShot2、grim），尚未在实机环境验证。
+
+Wayland 会话下程序自动切换到 Wayland 采集后端，按桌面能力探测优先级选择：① KDE `org.kde.KWin.ScreenShot2`（`CaptureArea` 经管道读原始像素）；② `grim`（wlroots 系，按 `-g` 取区域）；③ 门户常驻 ScreenCast 流——**默认关闭**，仅在显式设置 `SNAPCOVE_WAYLAND_FAST_CAPTURE=1` 时启用（`org.freedesktop.portal.ScreenCast` + PipeWire，首次以 `persist_mode=2` 请求一次授权并记住选择，`restore_token` 存于配置目录 `screencast.token`，之后复用常驻流取最新帧，截图采集约 2ms，空闲 10 秒自动关闭共享（`SNAPCOVE_WAYLAND_FAST_IDLE` 可调），拒绝授权后写入 `screencast.declined` 不再弹窗；GNOME 上活跃期间顶栏会显示屏幕共享指示，且 token 失效后会重新弹出授权对话框，因此不作为默认）；④ GNOME Shell `org.gnome.Shell.Screenshot`（`flash=false`，不闪屏、无共享指示，默认 GNOME 路径，约 550–760ms）；⑤ `gnome-screenshot` 命令行；⑥ 门户 `Screenshot`。可用 `SNAPCOVE_WAYLAND_CAPTURE=auto|fast|shell|gnome-screenshot|portal|portal-screenshot` 强制采集方式。全局热键在 GNOME 下写入自定义快捷键（`gsettings`，使用 `--trigger-action <actionId>` 触发已运行实例），其它桌面需自行绑定该命令。
 
 ### 环境要求
 
 | 依赖 | 说明 |
 |------|------|
-| 操作系统 | Ubuntu 22.04 / 同类发行版；X11 会话（`DISPLAY` 可用） |
+| 操作系统 | Ubuntu 22.04 / 同类发行版；X11 会话（`DISPLAY` 可用）或 Wayland 会话（GNOME，`WAYLAND_DISPLAY` 可用） |
 | 编译器 | GCC 11+ / Clang 14+，C++20 |
-| Qt | 6.5.3（`gcc_64`），需 Core / Gui / Widgets / Network / Sql / PrintSupport / Concurrent / Qml / Multimedia |
+| Qt | 6.5.3（`gcc_64`），需 Core / Gui / Widgets / Network / Sql / PrintSupport / Concurrent / Qml / Multimedia / DBus |
 | CMake / Ninja | CMake ≥ 3.21（发行版 3.22 即可） |
 | OpenCV | 内置 `third_party/linux/opencv`（当前为 4.14.0），不使用系统包 |
 | FFmpeg | 内置 `third_party/linux/ffmpeg`（当前为 7.1），不使用系统开发库 |
 | X11 | libX11 / Xext / Xrandr / Xfixes / Xi / Xtst / Xcomposite / Xrender / Xinerama / XShm 开发包 |
+| Wayland | Qt Wayland 平台插件（随 Qt 安装）；`libpipewire-0.3-dev`（门户 ScreenCast 常驻流，毫秒级截图，推荐）；`grim`（wlroots 桌面）或 `gnome-screenshot`（GNOME 自带）按桌面可选 |
 | 音频 | PulseAudio 开发包（`libpulse-dev`，系统音用 sink monitor，麦克风用 source） |
 | 无障碍 | AT-SPI2（`libatspi2.0-dev` + 运行中的 `at-spi-bus-launcher`），元素检测需要 |
 | 其他 | `libxkbcommon-dev`、`libxkbcommon-x11-dev`、Qt xcb 平台插件运行依赖 |
@@ -49,7 +52,13 @@ sudo apt install build-essential cmake ninja-build pkg-config glslang-tools \
   libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
   libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-sync1 libxcb-randr0 \
   libxcb-xfixes0 libxcb-shm0 libxcb-util1 libx11-xcb1 libgl1 libegl1
+# Wayland 门户 ScreenCast 常驻流（毫秒级截图；缺失时回退 Shell / gnome-screenshot）
+sudo apt install libpipewire-0.3-dev
+# wlroots / Sway / Hyprland 桌面可选安装 grim
+sudo apt install grim
 ```
+
+Wayland 会话下的限制：无法枚举 / 直采其他应用窗口，悬停高亮与元素检测、滚轮注入、长截图不可用；全局快捷键自动配置仅支持 GNOME 自定义快捷键（只支持带 Ctrl / Alt / Super 修饰键的组合），其它桌面可手动绑定 `--trigger-action <actionId>`；Wayland 无全局光标坐标，`QCursor::pos()` 仅在指针位于本应用窗口（全屏遮罩）时等价于全局坐标，多屏下光标定位尚未验证；取消键 `Esc` 在选区期间由遮罩窗口自身接收（不注册全局 Esc）；贴图窗口的初始位置由合成器决定（以当前活动窗口为锚居中放置，随后脱离锚窗口独立存在，应用启动后无参照窗口时由合成器自行放置）。安装包已随包携带 Qt Wayland 平台插件与 `libQt6WaylandClient`。
 
 GNOME 下如元素检测始终为空，确认无障碍总线已启用：`gsettings set org.gnome.desktop.interface toolkit-accessibility true`（重新登录后生效）。
 
@@ -106,17 +115,17 @@ build/linux-release/bin/SnapCove                      # Linux 主程序（正式
 build/linux-release/bin/tests/*                       # Linux 单元测试与基准（仅 --test）
 build/linux-release/bin/SnapCoveLongShotTarget        # 长截图滚动目标（仅 --test）
 build/linux-release/bin/tools/snapcove_ocr_probe      # OCR 调试工具（仅 --test）
-build/linux-release/SnapCove-1.0.10-Linux-x86_64.tar.gz    # scripts/package-linux.sh（TGZ）
-build/linux-release/SnapCove-1.0.10-Linux-x86_64.deb       # scripts/package-linux.sh（需 dpkg-deb）
-build/linux-release/SnapCove-1.0.10-Linux-x86_64.rpm       # scripts/package-linux.sh（需 rpmbuild）
-build/linux-release/SnapCove-1.0.10-Linux-x86_64.AppImage  # scripts/package-linux.sh（需 appimagetool）
-build/linux-release/snapcove_1.0.10-1_amd64.deb            # 星火商店投稿副本（与原 deb 内容一致，仅文件名不同）
+build/linux-release/SnapCove-1.1.0-Linux-x86_64.tar.gz    # scripts/package-linux.sh（TGZ）
+build/linux-release/SnapCove-1.1.0-Linux-x86_64.deb       # scripts/package-linux.sh（需 dpkg-deb）
+build/linux-release/SnapCove-1.1.0-Linux-x86_64.rpm       # scripts/package-linux.sh（需 rpmbuild）
+build/linux-release/SnapCove-1.1.0-Linux-x86_64.AppImage  # scripts/package-linux.sh（需 appimagetool）
+build/linux-release/snapcove_1.1.0-1_amd64.deb            # 星火商店投稿副本（与原 deb 内容一致，仅文件名不同）
 ```
 
 ### 构建要点
 
 - 三个静态插件库在 Linux 上通过 `-Wl,--whole-archive` 链入，因此不要求 CMake 3.24。
-- `libs/platform` 的源文件按平台自适应：`if(APPLE)` 只加入四个 Objective-C++ 桥接文件，`elseif(UNIX)` 只加入 X11 后端，其余平台加入 WGC/GDI 后端；三个分支互斥。
+- `libs/platform` 的源文件按平台自适应：`if(APPLE)` 只加入四个 Objective-C++ 桥接文件，`elseif(UNIX)` 加入 Wayland 后端（门户 / gnome-screenshot）、X11 后端与 GNOME 自定义快捷键同步，其余平台加入 WGC/GDI 后端；三个分支互斥。
 - 构建会把 OpenCV 固定到 `third_party/linux/opencv/lib/cmake/opencv4`，并把 FFmpeg / OpenCV 的 `.so` 写入构建产物的 RUNPATH；安装时复制到 `lib/`，以 `$ORIGIN/../lib` 定位。
 - 如需重新生成 Linux 依赖，运行 `scripts/build-linux-deps.sh`（无系统 nasm 时会在缓存目录自行构建，启用 x264/FFmpeg 汇编优化），产物写入 `third_party/linux`，版本记录在 `BUILD-INFO.txt`。
 - 缺少当前平台内置依赖时配置会直接报错；可 `-DSNAPCOVE_WITH_OPENCV=OFF` 改用纯 Qt 匹配器。
@@ -173,8 +182,8 @@ cd SnapCove
 build/ninja-release/bin/SnapCove.exe                    # Windows 主程序（正式构建 / -Package）
 build/ninja-release/bin/tests/*.exe                     # Windows 单元测试与基准（仅 -Test）
 build/ninja-release/bin/SnapCoveLongShotTarget.exe      # 长截图滚动目标（仅 -Test）
-build/ninja-release/SnapCove-1.0.10-Windows-x86_64.exe   # -Package（NSIS 安装包）
-build/ninja-release/SnapCove-1.0.10-Windows-x86_64.zip   # -Package（便携 ZIP）
+build/ninja-release/SnapCove-1.1.0-Windows-x86_64.exe   # -Package（NSIS 安装包）
+build/ninja-release/SnapCove-1.1.0-Windows-x86_64.zip   # -Package（便携 ZIP）
 ```
 
 ### 构建要点
@@ -267,7 +276,7 @@ ctest --test-dir build/macos-release-universal --output-on-failure
 ### 构建要点
 
 - **平台能力全部用 Objective-C++ 实现**，只在 `if(APPLE)` 时把 `SnapCoveMacSupport.mm` / `SnapCoveMacMedia.mm` / `SnapCoveMacCaptureBackend.mm` / `SnapCoveMacInput.mm` 加入 `libs/platform`，并只对这四个文件开 `-fobjc-arc`；顶层 `CMakeLists.txt` 也只在 `APPLE` 下 `enable_language(OBJCXX)`。
-- 采集后端优先级：Windows WGC=100 / GDI=50，Linux X11=50，macOS ScreenCaptureKit=100。macOS 只注册 `SnapCoveMacCaptureBackend` 一个后端，内部按「SCK → CoreGraphics」自行回落。
+- 采集后端优先级：Windows WGC=100 / GDI=50，Linux Wayland（KWin ScreenShot2 / grim / 门户常驻流 / Shell D-Bus / gnome-screenshot / 门户 Screenshot）=80、X11=50，macOS ScreenCaptureKit=100。macOS 只注册 `SnapCoveMacCaptureBackend` 一个后端，内部按「SCK → CoreGraphics」自行回落。
 - macOS 用 **Bundle 内 `Contents/Frameworks`**：`apps/SnapCove` 的 POST_BUILD 调用 `cmake/SnapCoveBundleMacDylibs.cmake` 把 FFmpeg / OpenCV 的 `.dylib` 拷进包内，用 `install_name_tool` 改写为 `@rpath/`，并补 `@executable_path/../Frameworks` 与 `@loader_path`。
 - 本地构建会做 ad-hoc 签名，并写入稳定的 designated requirement（`identifier "com.snapcove.app"`），避免每次重建改变 `cdhash` 后 TCC 不再授权。若历史上已产生旧 `cdhash` 授权记录，执行 `tccutil reset ScreenCapture com.snapcove.app` 后重新授权一次。
 - 打包元数据来自 `packaging/macos/Info.plist.in`（含 `NSScreenCaptureUsageDescription` / `NSCameraUsageDescription` / `NSMicrophoneUsageDescription`）。权限声明在 `packaging/macos/SnapCove.entitlements`（非沙盒 + hardened runtime + `disable-library-validation`）。

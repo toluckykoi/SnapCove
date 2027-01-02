@@ -4,13 +4,13 @@
 
 # SnapCove
 
-*Screenshot, annotation, scrolling capture, screen recording, OCR, translation and clipboard tool for Windows, Linux/X11 and macOS, built with C++20 and Qt 6 Widgets.*
+*Screenshot, annotation, scrolling capture, screen recording, OCR, translation and clipboard tool for Windows, Linux (X11 / Wayland) and macOS, built with C++20 and Qt 6 Widgets.*
 
 [English](./README_EN.md) | [简体中文](./README.md)
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](./LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.10-blue)](CHANGELOG.md)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64%20%7C%20Linux%20X11%20%7C%20macOS%2012%2B-blue)]()
+[![Version](https://img.shields.io/badge/version-1.1.0-blue)](CHANGELOG.md)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64%20%7C%20Linux%20X11%2FWayland%20%7C%20macOS%2012%2B-blue)]()
 [![C++](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)]()
 [![Qt](https://img.shields.io/badge/Qt-6.5.3-41CD52?logo=qt&logoColor=white)]()
 
@@ -170,7 +170,7 @@ If script execution is restricted, run `Set-ExecutionPolicy -Scope Process Bypas
 </details>
 
 <details>
-<summary><b>🐧 Linux / X11</b></summary>
+<summary><b>🐧 Linux / X11 · Wayland</b></summary>
 
 ```bash
 export CMAKE_PREFIX_PATH=$HOME/Qt/6.5.3/gcc_64
@@ -188,7 +188,7 @@ scripts/build-linux.sh --package
 ./build/linux-release/bin/SnapCove
 ```
 
-Linux targets X11 sessions (including the X11 backend of XWayland); native Wayland capture protocols are not used. The script installs missing system dependencies with `apt-get` automatically (`--no-install-deps` disables this). See the [build guide](./docs/build.md) for the full dependency list and installation notes.
+Linux supports both X11 sessions (including the X11 backend of XWayland) and Wayland sessions (GNOME / KDE Plasma / Sway, Hyprland and other wlroots compositors / any desktop implementing the XDG portal): on Wayland the capture source is picked by desktop capability — KDE KWin ScreenShot2, `grim`, GNOME Shell D-Bus (silent, no flash, no share indicator), `gnome-screenshot` or the portal Screenshot; optionally a persistent portal ScreenCast stream (`SNAPCOVE_WAYLAND_FAST_CAPTURE=1`, millisecond-scale: one authorization is remembered, region capture measured at ~2ms vs ~763ms via `gnome-screenshot`, share indicator auto-closes after 10s idle). Global hotkeys are registered as GNOME custom shortcuts on GNOME; other desktops can bind `--trigger-action <actionId>` manually. The script installs missing system dependencies with `apt-get` automatically (`--no-install-deps` disables this). See the [build guide](./docs/build.md) for the full dependency list and installation notes.
 
 </details>
 
@@ -349,7 +349,7 @@ Annotation golden images live in `tests/golden/`; set `SNAPCOVE_UPDATE_GOLDEN=1`
 - Global hotkeys support single-modifier combinations only; the shortcut editor enforces this and provides a clear button.
 - The annotation document is JSON version 1; text appearance depends on system fonts, and IME and mixed-DPI behavior still need manual verification on real hardware.
 - Windows packages use NSIS (requires makensis); Linux TGZ / DEB / RPM / AppImage are built with `scripts/package-linux.sh` on Linux, skipping any format whose tool is missing.
-- Linux currently supports X11 sessions only (including the X11 backend of XWayland); root-window capture, global hotkeys and window enumeration are not implemented for native Wayland.
+- Linux supports both X11 and Wayland sessions (GNOME / KDE Plasma / Sway, Hyprland and other wlroots compositors / any XDG-portal desktop). On Wayland, other application windows cannot be enumerated or captured directly (hover highlight, element detection, scroll injection and scrolling capture are unavailable); automatic global-hotkey setup only covers GNOME custom shortcuts (which require Ctrl / Alt / Super), other desktops can bind `--trigger-action <actionId>` manually; cancelling a selection with `Esc` is handled by the overlay window itself; set `SNAPCOVE_WAYLAND_CAPTURE=auto|fast|shell|gnome-screenshot|portal|portal-screenshot` to force the capture source, and `SNAPCOVE_WAYLAND_FAST_CAPTURE=0` to disable the persistent portal stream.
 - Linux element detection depends on AT-SPI2; applications that do not expose the accessibility bus (some Electron apps, terminals and custom-drawn UI) are only recognized at the window level.
 - Linux direct window capture uses the XComposite client area: server-side decorated (SSD) windows omit the WM title bar, while client-side decorated (CSD) windows include it.
 - Linux global hotkeys grab root-window combinations via `XGrabKey` and may conflict with desktop shortcuts; the settings page reports conflicts.

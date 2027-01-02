@@ -27,6 +27,8 @@
 #elif defined(Q_OS_MACOS)
 #include <snapcove/SnapCoveMacSupport.h>
 #elif defined(Q_OS_LINUX)
+#include <snapcove/SnapCoveGnomeShortcutSync.h>
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveX11Support.h>
 
 #include <X11/XKBlib.h>
@@ -504,8 +506,29 @@ class SnapCoveGlobalHotkeyManager::Impl
     bool initialize(QString* error)
     {
         std::lock_guard<std::recursive_mutex> lock(snapCoveMutex_);
+        if (snapCoveWayland_)
+        {
+            return true;
+        }
         if (snapCoveDisplay_)
         {
+            return true;
+        }
+        if (snapcove::snapCoveIsWaylandSession())
+        {
+            QString reason;
+            if (!SnapCoveGnomeShortcutSync::available(&reason))
+            {
+                if (error)
+                {
+                    *error = QStringLiteral("Wayland 会话全局热键需要 GNOME 自定义快捷键支持: %1")
+                                 .arg(reason);
+                }
+                return false;
+            }
+            snapCoveWayland_ = true;
+            SNAPCOVE_LOG_INFO(logcategory::Platform,
+                              QStringLiteral("全局热键使用 GNOME 自定义快捷键通道"));
             return true;
         }
         if (!snapcove::x11::available())
@@ -541,6 +564,12 @@ class SnapCoveGlobalHotkeyManager::Impl
     {
         {
             std::lock_guard<std::recursive_mutex> lock(snapCoveMutex_);
+            if (snapCoveWayland_)
+            {
+                unregisterAllLocked();
+                snapCoveWayland_ = false;
+                return;
+            }
             if (!snapCoveDisplay_)
             {
                 return;
@@ -577,6 +606,10 @@ class SnapCoveGlobalHotkeyManager::Impl
     bool registerShortcut(const QString& actionId, const QKeySequence& sequence, QString* error)
     {
         std::lock_guard<std::recursive_mutex> lock(snapCoveMutex_);
+        if (snapCoveWayland_)
+        {
+            return registerWaylandShortcutLocked(actionId, sequence, error);
+        }
         if (!snapCoveDisplay_)
         {
             if (error)
@@ -731,6 +764,10 @@ class SnapCoveGlobalHotkeyManager::Impl
     bool isRegistered(const QString& actionId) const
     {
         std::lock_guard<std::recursive_mutex> lock(snapCoveMutex_);
+        if (snapCoveWayland_)
+        {
+            return snapCoveWaylandShortcuts_.contains(actionId);
+        }
         return snapCoveActionToId_.contains(actionId);
     }
 
@@ -742,8 +779,111 @@ class SnapCoveGlobalHotkeyManager::Impl
         unsigned int modifiers = 0;
     };
 
+    static QString snapCoveWaylandShortcutName(const QString& actionId)
+    {
+        static const QHash<QString, QString> names = {
+            {QStringLiteral("snapcove.capture.region"), QStringLiteral("SnapCove 区域截图")},
+            {QStringLiteral("snapcove.capture.fullscreen"), QStringLiteral("SnapCove 全屏截图")},
+            {QStringLiteral("snapcove.capture.currentScreen"),
+             QStringLiteral("SnapCove 当前屏幕截图")},
+            {QStringLiteral("snapcove.capture.translate"), QStringLiteral("SnapCove 截图翻译")},
+            {QStringLiteral("snapcove.capture.longShot"), QStringLiteral("SnapCove 长截图")},
+            {QStringLiteral("snapcove.translate.text"), QStringLiteral("SnapCove 文本翻译")},
+            {QStringLiteral("snapcove.pin.capture"), QStringLiteral("SnapCove 贴图截图")},
+            {QStringLiteral("snapcove.pin.clipboard"), QStringLiteral("SnapCove 贴图剪贴板")},
+            {QStringLiteral("snapcove.pin.file"), QStringLiteral("SnapCove 贴图文件")},
+            {QStringLiteral("snapcove.pin.toggleAll"), QStringLiteral("SnapCove 显示/隐藏贴图")},
+            {QStringLiteral("snapcove.pin.restoreLast"), QStringLiteral("SnapCove 恢复最近贴图")},
+            {QStringLiteral("snapcove.pin.group"), QStringLiteral("SnapCove 贴图分组")},
+            {QStringLiteral("snapcove.pin.closeAll"), QStringLiteral("SnapCove 关闭全部贴图")},
+            {QStringLiteral("snapcove.pin.disableMouseThrough"),
+             QStringLiteral("SnapCove 取消贴图穿透")},
+            {QStringLiteral("snapcove.history.prevShot"), QStringLiteral("SnapCove 上一张历史")},
+            {QStringLiteral("snapcove.history.nextShot"), QStringLiteral("SnapCove 下一张历史")},
+            {QStringLiteral("snapcove.history.prevArea"), QStringLiteral("SnapCove 上一选区")},
+            {QStringLiteral("snapcove.history.nextArea"), QStringLiteral("SnapCove 下一选区")},
+            {QStringLiteral("snapcove.clipboard.hotkey.1"),
+             QStringLiteral("SnapCove 剪贴板快捷粘贴")},
+        };
+        const auto it = names.constFind(actionId);
+        if (it != names.constEnd())
+        {
+            return it.value();
+        }
+        return QStringLiteral("SnapCove %1").arg(actionId);
+    }
+
+    bool registerWaylandShortcutLocked(const QString& actionId, const QKeySequence& sequence,
+                                       QString* error)
+    {
+        if (actionId.isEmpty())
+        {
+            if (error)
+            {
+                *error = QStringLiteral("动作 ID 为空");
+            }
+            return false;
+        }
+        if (sequence.isEmpty() || sequence.count() != 1)
+        {
+            if (error)
+            {
+                *error = QStringLiteral("全局热键必须是单段组合键: %1")
+                             .arg(sequence.toString(QKeySequence::PortableText));
+            }
+            return false;
+        }
+        const Qt::KeyboardModifiers modifiers = sequence[0].keyboardModifiers();
+        if (!modifiers.testFlag(Qt::ControlModifier) && !modifiers.testFlag(Qt::AltModifier) &&
+            !modifiers.testFlag(Qt::MetaModifier))
+        {
+            if (error)
+            {
+                *error = QStringLiteral("Wayland 会话全局热键必须包含 Ctrl、Alt 或 Super 修饰键: %1")
+                             .arg(sequence.toString(QKeySequence::NativeText));
+            }
+            return false;
+        }
+        bool ok = false;
+        const QString accelerator = SnapCoveGnomeShortcutSync::acceleratorForSequence(sequence, &ok);
+        if (!ok || accelerator.isEmpty())
+        {
+            if (error)
+            {
+                *error = QStringLiteral("不支持的全局热键按键: %1")
+                             .arg(sequence.toString(QKeySequence::NativeText));
+            }
+            return false;
+        }
+        if (snapCoveWaylandShortcuts_.value(actionId) == accelerator)
+        {
+            return true;
+        }
+        QString registerError;
+        if (!SnapCoveGnomeShortcutSync::registerShortcut(
+                actionId, snapCoveWaylandShortcutName(actionId), accelerator, &registerError))
+        {
+            if (error)
+            {
+                *error = QStringLiteral("注册快捷键 %1 失败: %2")
+                             .arg(sequence.toString(QKeySequence::NativeText), registerError);
+            }
+            return false;
+        }
+        snapCoveWaylandShortcuts_.insert(actionId, accelerator);
+        return true;
+    }
+
     void unregisterShortcutLocked(const QString& actionId)
     {
+        if (snapCoveWayland_)
+        {
+            if (snapCoveWaylandShortcuts_.remove(actionId) > 0)
+            {
+                SnapCoveGnomeShortcutSync::unregisterShortcut(actionId, nullptr);
+            }
+            return;
+        }
         const auto it = snapCoveActionToId_.find(actionId);
         if (it == snapCoveActionToId_.end())
         {
@@ -772,6 +912,15 @@ class SnapCoveGlobalHotkeyManager::Impl
 
     void unregisterAllLocked()
     {
+        if (snapCoveWayland_)
+        {
+            if (!snapCoveWaylandShortcuts_.isEmpty())
+            {
+                SnapCoveGnomeShortcutSync::unregisterAll();
+                snapCoveWaylandShortcuts_.clear();
+            }
+            return;
+        }
         if (snapCoveDisplay_)
         {
             for (auto it = snapCoveIdToGrab_.cbegin(); it != snapCoveIdToGrab_.cend(); ++it)
@@ -1108,6 +1257,8 @@ class SnapCoveGlobalHotkeyManager::Impl
     mutable std::recursive_mutex snapCoveMutex_;
     std::mutex snapCoveHandlerMutex_;
     std::function<void(const QString&)> snapCoveHandler_;
+    bool snapCoveWayland_ = false;
+    QHash<QString, QString> snapCoveWaylandShortcuts_;
     Display* snapCoveDisplay_ = nullptr;
     Window snapCoveRoot_ = 0;
     std::thread snapCoveThread_;

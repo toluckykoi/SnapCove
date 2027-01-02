@@ -1025,6 +1025,7 @@ bool SnapCoveIntermediateTrackReader::decodeInto(qint64 physicalId, QImage* imag
         const int width = d->frame->width;
         const int height = d->frame->height;
         const int sourceFormat = d->frame->format;
+        const int padWidth = width + 32;
         if (d->cachedSws && (d->cachedSwsWidth != width || d->cachedSwsHeight != height ||
                              d->cachedSwsFormat != sourceFormat))
         {
@@ -1044,7 +1045,7 @@ bool SnapCoveIntermediateTrackReader::decodeInto(qint64 physicalId, QImage* imag
             d->cachedSwsHeight = height;
             d->cachedSwsFormat = sourceFormat;
         }
-        QImage rgb(width, height, QImage::Format_RGB32);
+        QImage rgb(padWidth, height, QImage::Format_RGB32);
         uint8_t* dstPlanes[4] = {rgb.bits(), nullptr, nullptr, nullptr};
         const int dstStride[4] = {static_cast<int>(rgb.bytesPerLine()), 0, 0, 0};
         const uint8_t* srcPlanes[4] = {d->frame->data[0], d->frame->data[1], d->frame->data[2],
@@ -1052,7 +1053,14 @@ bool SnapCoveIntermediateTrackReader::decodeInto(qint64 physicalId, QImage* imag
         const int srcStride[4] = {d->frame->linesize[0], d->frame->linesize[1],
                                   d->frame->linesize[2], 0};
         sws_scale(d->cachedSws, srcPlanes, srcStride, 0, height, dstPlanes, dstStride);
-        *out = rgb;
+        if (width > 0 && padWidth > width)
+        {
+            *out = rgb.copy(0, 0, width, height);
+        }
+        else
+        {
+            *out = rgb;
+        }
         return true;
     };
 

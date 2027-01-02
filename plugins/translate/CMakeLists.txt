@@ -1,7 +1,9 @@
 add_library(snapcove_plugin_translate STATIC
+    include/snapcove/SnapCoveTranslateHost.h
     include/snapcove/SnapCoveTranslatePlugin.h
     include/snapcove/SnapCoveTranslateWindow.h
     include/snapcove/SnapCoveTranslateWindowPlacement.h
+    src/SnapCoveTranslateHost.cpp
     src/SnapCoveTranslatePlugin.cpp
     src/SnapCoveTranslateWindow.cpp
     src/SnapCoveTranslateWindowPlacement.cpp)
@@ -15,6 +17,7 @@ target_link_libraries(snapcove_plugin_translate
         snapcove_api
         snapcove_core
         snapcove_ocr
+        snapcove_platform
         snapcove_translate
         snapcove_ui
         Qt6::Core

@@ -32,6 +32,8 @@ elseif(UNIX)
     list(APPEND SNAPCOVE_PLATFORM_SOURCES
         src/SnapCoveX11Support.cpp
         src/SnapCoveX11CaptureBackend.cpp
+        src/SnapCoveWaylandCaptureBackend.cpp
+        src/SnapCoveGnomeShortcutSync.cpp
         src/SnapCoveLinuxCursorEnvironment.cpp)
 else()
     list(APPEND SNAPCOVE_PLATFORM_SOURCES
@@ -69,9 +71,18 @@ if(UNIX AND NOT APPLE)
         ${CMAKE_DL_LIBS})
     find_package(Qt6 REQUIRED COMPONENTS Multimedia)
     target_link_libraries(snapcove_platform PRIVATE Qt6::Multimedia)
+    find_package(Qt6 REQUIRED COMPONENTS DBus)
+    target_link_libraries(snapcove_platform PRIVATE Qt6::DBus)
     target_compile_definitions(snapcove_platform PRIVATE SNAPCOVE_X11=1)
 
     find_package(PkgConfig REQUIRED)
+    pkg_check_modules(SNAPCOVE_PIPEWIRE QUIET IMPORTED_TARGET libpipewire-0.3)
+    if(SNAPCOVE_PIPEWIRE_FOUND)
+        target_link_libraries(snapcove_platform PRIVATE PkgConfig::SNAPCOVE_PIPEWIRE)
+        target_compile_definitions(snapcove_platform PRIVATE SNAPCOVE_HAVE_PIPEWIRE=1)
+    else()
+        message(STATUS "SnapCove: 未找到 libpipewire-0.3，Wayland 门户 ScreenCast 采集不可用")
+    endif()
     pkg_check_modules(SNAPCOVE_PULSE REQUIRED IMPORTED_TARGET libpulse-simple libpulse)
     target_link_libraries(snapcove_platform PRIVATE PkgConfig::SNAPCOVE_PULSE)
 

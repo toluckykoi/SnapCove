@@ -308,4 +308,54 @@ if(UNIX AND NOT APPLE)
             "（${_snapCoveQtPluginsDir}/platforms/libqoffscreen.so），"
             "无头环境 QT_QPA_PLATFORM=offscreen 将无法启动。")
     endif()
+
+    if(_snapCoveQtPluginsDir
+            AND EXISTS "${_snapCoveQtPluginsDir}/platforms/libqwayland-generic.so")
+        message(STATUS
+            "SnapCove: 安装 Qt Wayland 平台插件自 ${_snapCoveQtPluginsDir}")
+        foreach(_plugin
+                platforms/libqwayland-generic.so
+                platforms/libqwayland-egl.so)
+            if(EXISTS "${_snapCoveQtPluginsDir}/${_plugin}")
+                install(FILES "${_snapCoveQtPluginsDir}/${_plugin}"
+                    DESTINATION plugins/platforms)
+            endif()
+        endforeach()
+        foreach(_pluginDir
+                wayland-decoration-client
+                wayland-graphics-integration-client
+                wayland-shell-integration)
+            if(EXISTS "${_snapCoveQtPluginsDir}/${_pluginDir}")
+                install(DIRECTORY "${_snapCoveQtPluginsDir}/${_pluginDir}/"
+                    DESTINATION "plugins/${_pluginDir}"
+                    FILES_MATCHING PATTERN "*.so")
+            endif()
+        endforeach()
+        set(_snapCoveQtLibDir "")
+        if(QT6_INSTALL_LIBS)
+            if(IS_ABSOLUTE "${QT6_INSTALL_LIBS}")
+                set(_snapCoveQtLibDir "${QT6_INSTALL_LIBS}")
+            elseif(QT6_INSTALL_PREFIX)
+                get_filename_component(_snapCoveQtLibDir
+                    "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_LIBS}" ABSOLUTE)
+            endif()
+        endif()
+        if(NOT _snapCoveQtLibDir AND Qt6_DIR)
+            get_filename_component(_snapCoveQtLibDir
+                "${Qt6_DIR}/../../../lib" ABSOLUTE)
+        endif()
+        if(_snapCoveQtLibDir)
+            file(GLOB _snapCoveWaylandLibs
+                "${_snapCoveQtLibDir}/libQt6WaylandClient.so.6*"
+                "${_snapCoveQtLibDir}/libQt6WaylandEglClientHwIntegration.so.6*")
+            if(_snapCoveWaylandLibs)
+                install(FILES ${_snapCoveWaylandLibs} DESTINATION lib)
+            endif()
+        endif()
+    else()
+        message(WARNING
+            "SnapCove: 未找到 Qt Wayland 平台插件"
+            "（${_snapCoveQtPluginsDir}/platforms/libqwayland-generic.so），"
+            "Wayland 会话将无法启动。")
+    endif()
 endif()

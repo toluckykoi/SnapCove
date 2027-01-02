@@ -14,6 +14,7 @@
 #include <snapcove/SnapCoveEditorServiceInterface.h>
 #include <snapcove/SnapCoveEventBusInterface.h>
 #include <snapcove/SnapCoveHistoryServiceInterface.h>
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveLoggerInterface.h>
 #include <snapcove/SnapCoveLongShotServiceInterface.h>
 #include <snapcove/SnapCoveOutputServiceInterface.h>
@@ -1748,8 +1749,7 @@ void SnapCoveScreenshotPlugin::snapCoveHandleOverlayResult(const SnapCoveOverlay
             return;
         }
         snapCoveRegionEditFlow_ = false;
-        if (result.selectionDip.isEmpty() &&
-            snapCoveOpenEditor(result.image, QStringLiteral("region")))
+        if (snapCoveOpenEditor(result.image, QStringLiteral("region")))
         {
             if (snapCoveLogger_)
             {

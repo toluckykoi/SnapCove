@@ -10,6 +10,7 @@
 
 #include <QElapsedTimer>
 #include <QFuture>
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -44,6 +45,7 @@ class SnapCoveOutputService;
 class SnapCoveOverlayService;
 class SnapCovePlatformCaptureService;
 class SnapCovePlatformService;
+class SnapCoveSettingsHost;
 class SnapCoveSingleInstanceGuard;
 class SnapCoveStorageService;
 class SnapCoveThemeService;
@@ -87,6 +89,7 @@ class SnapCoveApplication final : public QObject
     void snapCoveApplyShortcutState();
     void snapCoveExecuteForwardedCommand(const QStringList& arguments);
     void snapCoveOpenSettings();
+    SnapCoveSettingsHost* snapCoveSettingsHostForScreen(QScreen* screen);
     void snapCoveOpenHistory();
     void snapCoveOpenClipboardQuickPaste();
     void snapCoveToggleClipboardQuickPaste();
@@ -156,6 +159,7 @@ class SnapCoveApplication final : public QObject
     int snapCoveCliExitCode_ = 0;
     bool snapCoveCliCompleted_ = false;
     QPointer<QDialog> snapCoveSettingsDialog_;
+    QHash<QScreen*, SnapCoveSettingsHost*> snapCoveSettingsHosts_;
     QPointer<QDialog> snapCoveHistoryDialog_;
     QPointer<QDialog> snapCoveFirstRunDialog_;
     QPointer<SnapCoveQuickPasteWindow> snapCoveQuickPasteWindow_;

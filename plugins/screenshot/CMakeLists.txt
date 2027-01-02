@@ -11,6 +11,7 @@ target_include_directories(snapcove_plugin_screenshot
 target_link_libraries(snapcove_plugin_screenshot
     PUBLIC
         snapcove_api
+        snapcove_platform
         Qt6::Core
         Qt6::Concurrent
         Qt6::Gui)

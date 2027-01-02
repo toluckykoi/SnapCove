@@ -40,6 +40,7 @@ class SnapCoveAnnotationItem;
 class SnapCoveConfigServiceInterface;
 class SnapCoveEventBusInterface;
 class SnapCoveHistoryServiceInterface;
+class SnapCoveInlineHost;
 class SnapCoveOutputServiceInterface;
 class SnapCoveTranslationInterface;
 
@@ -88,6 +89,11 @@ class SnapCoveEditorWindow final : public QWidget
 
     void snapCoveBuildUi();
     void snapCoveBuildInlineUi();
+    bool snapCoveInlineHosted() const;
+    QPoint snapCoveInlineHostPoint(const QPoint& global) const;
+    QPoint snapCoveInlineHostOrigin() const;
+    QRect snapCoveInlineHostRect(const QRect& global) const;
+    void snapCoveSyncHostGeometry();
     void snapCoveHideInlineChromeForDialog();
     void snapCoveRestoreInlineChromeAfterDialog();
     void snapCovePositionShortcutHintOverlay();
@@ -197,6 +203,8 @@ class SnapCoveEditorWindow final : public QWidget
     SnapCoveAnnotationPropertyPanel* snapCovePanel_ = nullptr;
     QWidget* snapCoveInlineFrame_ = nullptr;
     QWidget* snapCoveShortcutHintOverlay_ = nullptr;
+    SnapCoveInlineHost* snapCoveInlineHost_ = nullptr;
+    bool snapCoveForwardingKey_ = false;
     QUndoStack* snapCoveUndoStack_ = nullptr;
 
     QLabel* snapCoveSizeLabel_ = nullptr;

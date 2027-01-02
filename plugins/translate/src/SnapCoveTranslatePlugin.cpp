@@ -10,10 +10,12 @@
 #include <snapcove/SnapCoveConfigServiceInterface.h>
 #include <snapcove/SnapCoveConfigTypes.h>
 #include <snapcove/SnapCoveEventBusInterface.h>
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveLoggerInterface.h>
 #include <snapcove/SnapCoveOcrService.h>
 #include <snapcove/SnapCovePluginContext.h>
 #include <snapcove/SnapCoveStaticPluginRegistry.h>
+#include <snapcove/SnapCoveTranslateHost.h>
 #include <snapcove/SnapCoveTranslateService.h>
 #include <snapcove/SnapCoveTranslateWindow.h>
 #include <snapcove/SnapCoveTranslateWindowPlacement.h>
@@ -65,7 +67,7 @@ SnapCoveConfigItemSchema snapCoveTranslateSecret(const QString& key, const QStri
     return item;
 }
 
-void snapCovePlaceWindowOnCursorScreen(QWidget* window)
+void snapCovePlaceWindowOnCursorScreen(SnapCoveTranslateWindow* window)
 {
     if (!window)
     {
@@ -87,8 +89,16 @@ void snapCovePlaceWindowOnCursorScreen(QWidget* window)
             primaryIndex = index;
         }
     }
-    window->move(snapCoveCenteredWindowPosition(window->size(), QCursor::pos(), screenGeometries,
-                                                availableGeometries, primaryIndex));
+    const QPoint target = snapCoveCenteredWindowPosition(
+        window->size(), QCursor::pos(), screenGeometries, availableGeometries, primaryIndex);
+    if (window->snapCoveIsHosted())
+    {
+        window->snapCoveSetGlobalGeometry(QRect(target, window->size()));
+    }
+    else
+    {
+        window->move(target);
+    }
 }
 
 } // namespace
@@ -243,6 +253,8 @@ void SnapCoveTranslatePlugin::shutdown() noexcept
         }
         snapCoveImageWindows_.clear();
         snapCoveImageWindowOrder_.clear();
+        qDeleteAll(snapCoveTranslateHosts_);
+        snapCoveTranslateHosts_.clear();
         snapCoveInlineRequests_.clear();
         snapCoveInlineServiceRequests_.clear();
         snapCoveInlineOcrJobs_.clear();
@@ -383,9 +395,22 @@ void SnapCoveTranslatePlugin::snapCoveOpenTextWindow(const QString& initialText,
     }
     if (!snapCoveTextWindow_)
     {
+        QWidget* hostWidget = nullptr;
+        if (snapCoveIsWaylandSession())
+        {
+            QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
+            if (!screen)
+            {
+                screen = QGuiApplication::primaryScreen();
+            }
+            if (screen)
+            {
+                hostWidget = snapCoveTranslateHostForGeometry(screen->geometry());
+            }
+        }
         snapCoveTextWindow_ = new SnapCoveTranslateWindow(
             snapCoveService_, snapCoveOcrService_, snapCoveContext_->config(),
-            snapCoveContext_->translation(), SnapCoveTranslateWindow::Mode::Text);
+            snapCoveContext_->translation(), SnapCoveTranslateWindow::Mode::Text, hostWidget);
         snapCoveTextWindow_->snapCoveSetOpenSettingsCallback([this] { snapCoveTriggerSettings(); });
         QObject::connect(snapCoveTextWindow_, &QObject::destroyed, snapCoveTextWindow_,
                          [this] { snapCoveTextWindow_.clear(); });
@@ -397,6 +422,10 @@ void SnapCoveTranslatePlugin::snapCoveOpenTextWindow(const QString& initialText,
     snapCoveTextWindow_->snapCoveSetStayOnTop(stayOnTop);
     snapCovePlaceWindowOnCursorScreen(snapCoveTextWindow_);
     snapCoveTextWindow_->show();
+    if (auto* host = qobject_cast<SnapCoveTranslateHost*>(snapCoveTextWindow_->parentWidget()))
+    {
+        host->snapCoveRefreshMask();
+    }
     snapCoveTextWindow_->raise();
     snapCoveTextWindow_->activateWindow();
     if (focus)
@@ -412,9 +441,22 @@ void SnapCoveTranslatePlugin::snapCoveOpenImageWindow(const QImage& image, const
         return;
     }
     snapCoveEnsureOcrService();
+    QWidget* hostWidget = nullptr;
+    if (snapCoveIsWaylandSession())
+    {
+        QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
+        if (!screen)
+        {
+            screen = QGuiApplication::primaryScreen();
+        }
+        if (screen)
+        {
+            hostWidget = snapCoveTranslateHostForGeometry(screen->geometry());
+        }
+    }
     auto* window = new SnapCoveTranslateWindow(
         snapCoveService_, snapCoveOcrService_, snapCoveContext_->config(),
-        snapCoveContext_->translation(), SnapCoveTranslateWindow::Mode::Image);
+        snapCoveContext_->translation(), SnapCoveTranslateWindow::Mode::Image, hostWidget);
     window->setProperty("snapCoveCaptureChrome",
                         snapCoveContext_->overlay() && snapCoveContext_->overlay()->isActive());
     const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -432,6 +474,10 @@ void SnapCoveTranslatePlugin::snapCoveOpenImageWindow(const QImage& image, const
                      });
     snapCovePlaceWindowOnCursorScreen(window);
     window->show();
+    if (auto* host = qobject_cast<SnapCoveTranslateHost*>(window->parentWidget()))
+    {
+        host->snapCoveRefreshMask();
+    }
     window->raise();
     window->activateWindow();
     window->snapCoveStartImageTranslation();
@@ -1063,6 +1109,27 @@ void SnapCoveTranslatePlugin::snapCoveReloadWindows()
             window->snapCoveRefreshSettings();
         }
     }
+}
+
+SnapCoveTranslateHost* SnapCoveTranslatePlugin::snapCoveTranslateHostForGeometry(const QRect& geometryDip)
+{
+    QScreen* target = QGuiApplication::screenAt(geometryDip.center());
+    if (!target)
+    {
+        target = QGuiApplication::primaryScreen();
+    }
+    if (!target)
+    {
+        return nullptr;
+    }
+    if (SnapCoveTranslateHost* existing = snapCoveTranslateHosts_.value(target))
+    {
+        return existing;
+    }
+    auto* host = new SnapCoveTranslateHost(target);
+    host->setGeometry(target->geometry());
+    snapCoveTranslateHosts_.insert(target, host);
+    return host;
 }
 
 QString SnapCoveTranslatePlugin::snapCoveText(const QString& key, const QString& fallback) const

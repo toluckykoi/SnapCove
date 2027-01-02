@@ -5,6 +5,7 @@
 // @Description : Linux 启动前置光标主题/尺寸环境解析实现
 
 #include <snapcove/SnapCoveLinuxCursorEnvironment.h>
+#include <snapcove/SnapCoveLinuxSession.h>
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -28,23 +29,7 @@
 namespace snapcove
 {
 
-namespace
-{
-
-QString& snapCoveCursorReportStorage()
-{
-    static QString report;
-    return report;
-}
-
-bool& snapCoveCursorAppliedStorage()
-{
-    static bool applied = false;
-    return applied;
-}
-
 #if defined(Q_OS_LINUX)
-
 bool snapCoveIsWaylandSession()
 {
     const QString platform = qEnvironmentVariable("QT_QPA_PLATFORM").toLower();
@@ -64,6 +49,46 @@ bool snapCoveIsWaylandSession()
     }
     return false;
 }
+
+bool snapCoveIsGnomeDesktop()
+{
+    const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP").toLower();
+    if (desktop.contains(QStringLiteral("gnome")) || desktop.contains(QStringLiteral("ubuntu")))
+    {
+        return true;
+    }
+    const QString sessionDesktop = qEnvironmentVariable("XDG_SESSION_DESKTOP").toLower();
+    return sessionDesktop.contains(QStringLiteral("gnome")) ||
+           sessionDesktop.contains(QStringLiteral("ubuntu"));
+}
+#else
+bool snapCoveIsWaylandSession()
+{
+    return false;
+}
+
+bool snapCoveIsGnomeDesktop()
+{
+    return false;
+}
+#endif
+
+namespace
+{
+
+QString& snapCoveCursorReportStorage()
+{
+    static QString report;
+    return report;
+}
+
+bool& snapCoveCursorAppliedStorage()
+{
+    static bool applied = false;
+    return applied;
+}
+
+#if defined(Q_OS_LINUX)
 
 bool snapCoveValidCursorSize(int size)
 {

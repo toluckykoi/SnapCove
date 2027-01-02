@@ -10,6 +10,7 @@
 
 #include <QDialog>
 #include <QHash>
+#include <QRect>
 #include <QString>
 #include <QVector>
 
@@ -19,6 +20,7 @@ class QLineEdit;
 class QLabel;
 class QListWidget;
 class QListWidgetItem;
+class QShowEvent;
 class QStackedWidget;
 class QWidget;
 
@@ -30,6 +32,7 @@ struct SnapCoveUiTheme;
 class SnapCoveConfigServiceInterface;
 class SnapCoveClipboardService;
 class SnapCoveTranslationInterface;
+class SnapCoveSettingsHost;
 class SnapCoveSettingsTestBridge;
 class SnapCoveTranslateService;
 
@@ -43,9 +46,16 @@ class SnapCoveSettingsDialog final : public QDialog
                            SnapCoveClipboardService* clipboard = nullptr);
     ~SnapCoveSettingsDialog() override;
 
+    bool snapCoveIsHosted() const;
+    QRect snapCoveGlobalGeometry() const;
+    void snapCoveSetGlobalGeometry(const QRect& geometry);
+    void snapCoveApplyGlobalGeometry();
+
   protected:
     void accept() override;
     bool event(QEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
   private:
     struct Binding
@@ -120,6 +130,9 @@ class SnapCoveSettingsDialog final : public QDialog
     SnapCoveTranslateService* snapCoveTestService_ = nullptr;
     QString snapCoveTestRequestId_;
     QWidget* snapCoveTestFooter_ = nullptr;
+    QRect snapCoveGlobalRect_;
+    bool snapCoveDragActive_ = false;
+    QPoint snapCoveDragOffset_;
     bool snapCoveApplyingTheme_ = false;
 };
 

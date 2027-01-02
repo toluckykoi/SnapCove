@@ -13,6 +13,7 @@
 #include <snapcove/SnapCoveCaptureServiceInterface.h>
 #include <snapcove/SnapCoveCaptureTypes.h>
 #include <snapcove/SnapCoveConfigServiceInterface.h>
+#include <snapcove/SnapCoveCoordinateMapper.h>
 #include <snapcove/SnapCoveEditorServiceInterface.h>
 #include <snapcove/SnapCoveEventBusInterface.h>
 #include <snapcove/SnapCoveLoggerInterface.h>
@@ -20,7 +21,9 @@
 #include <snapcove/SnapCoveOcrService.h>
 #include <snapcove/SnapCoveOutputServiceInterface.h>
 #include <snapcove/SnapCoveOverlayServiceInterface.h>
+#include <snapcove/SnapCovePinHost.h>
 #include <snapcove/SnapCovePinWindow.h>
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCovePlatformServiceInterface.h>
 #include <snapcove/SnapCovePluginContext.h>
 #include <snapcove/SnapCovePluginInterface.h>
@@ -31,6 +34,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QWindow>
 #include <QColor>
 #include <QCoreApplication>
 #include <QCursor>
@@ -349,6 +353,8 @@ SnapCovePinPlugin::~SnapCovePinPlugin()
     snapCoveCancelCaptureTask();
     snapCovePendingRestore_.clear();
     snapCoveDeleteAllWindows();
+    qDeleteAll(snapCovePinHosts_);
+    snapCovePinHosts_.clear();
     delete snapCoveOcrService_;
     snapCoveOcrService_ = nullptr;
     delete snapCoveSaveTimer_;
@@ -632,6 +638,8 @@ void SnapCovePinPlugin::shutdown() noexcept
     snapCovePendingRestore_.clear();
     snapCoveRestoreIndex_ = 0;
     snapCoveDeleteAllWindows();
+    qDeleteAll(snapCovePinHosts_);
+    snapCovePinHosts_.clear();
     delete snapCoveOcrService_;
     snapCoveOcrService_ = nullptr;
     delete snapCoveSaveTimer_;
@@ -712,11 +720,97 @@ void SnapCovePinPlugin::snapCoveCancelCaptureTask()
         delete snapCoveCaptureWatcher_;
         snapCoveCaptureWatcher_ = nullptr;
     }
+    if (snapCoveRecaptureWatcher_)
+    {
+        snapCoveRecaptureWatcher_->disconnect();
+        snapCoveRecaptureWatcher_->waitForFinished();
+        delete snapCoveRecaptureWatcher_;
+        snapCoveRecaptureWatcher_ = nullptr;
+    }
     if (snapCoveCaptureCursorSet_)
     {
         QGuiApplication::restoreOverrideCursor();
         snapCoveCaptureCursorSet_ = false;
     }
+}
+
+void SnapCovePinPlugin::snapCoveCreatePinFromFreshCapture(const QImage& fallback,
+                                                           const QRect& selectionPhysical,
+                                                           const QRect& geometryDip)
+{
+    auto createPin = [this, geometryDip](const QImage& image)
+    {
+        if (!snapCoveStarted_ || image.isNull())
+        {
+            return;
+        }
+        SnapCovePinCreateSpec spec;
+        spec.baseImage = image;
+        spec.displayImage = image;
+        spec.geometryDip = geometryDip;
+        spec.kind = QStringLiteral("image");
+        snapCoveCreatePin(spec);
+    };
+    auto* capture = snapCoveContext_ ? snapCoveContext_->capture() : nullptr;
+    if (!capture || selectionPhysical.isEmpty() || snapCoveRecaptureWatcher_)
+    {
+        createPin(fallback);
+        return;
+    }
+
+    auto* watcher = new QFutureWatcher<SnapCovePinCaptureTaskResult>();
+    snapCoveRecaptureWatcher_ = watcher;
+    QObject::connect(watcher, &QFutureWatcherBase::finished, watcher,
+                     [this, watcher, selectionPhysical, fallback, createPin]
+                     {
+                         const SnapCovePinCaptureTaskResult task = watcher->result();
+                         if (snapCoveRecaptureWatcher_ == watcher)
+                         {
+                             snapCoveRecaptureWatcher_ = nullptr;
+                         }
+                         watcher->deleteLater();
+                         QImage image;
+                         if (!task.frames.isEmpty())
+                         {
+                             QStringList backends;
+                             QString composeError;
+                             image = SnapCoveCoordinateMapper::composeSelection(
+                                 task.frames, selectionPhysical, &backends, &composeError);
+                             if (image.isNull())
+                             {
+                                 SNAPCOVE_LOG_WARN(
+                                     QStringLiteral("贴图即时重采裁剪失败，回退冻结帧: %1")
+                                         .arg(composeError));
+                             }
+                         }
+                         else
+                         {
+                             SNAPCOVE_LOG_WARN(
+                                 QStringLiteral("贴图即时重采失败，回退冻结帧: %1").arg(task.error));
+                         }
+                         createPin(image.isNull() ? fallback : image);
+                     });
+
+    SnapCoveCaptureOptions captureOptions;
+    QTimer::singleShot(
+        150, watcher,
+        [this, watcher, capture, captureOptions]
+        {
+            if (snapCoveRecaptureWatcher_ != watcher || !snapCoveStarted_)
+            {
+                return;
+            }
+            watcher->setFuture(QtConcurrent::run(
+                [capture, captureOptions]
+                {
+                    SnapCovePinCaptureTaskResult task;
+                    QElapsedTimer timer;
+                    timer.start();
+                    task.frames = capture->captureAll(captureOptions, &task.error);
+                    task.elapsedMs = timer.elapsed();
+                    return task;
+                }));
+        });
 }
 
 void SnapCovePinPlugin::snapCoveStartPinRegionOverlay(const QVector<SnapCoveCaptureFrame>& frames,
@@ -792,12 +886,7 @@ void SnapCovePinPlugin::snapCoveStartPinRegionOverlay(const QVector<SnapCoveCapt
             }
             const int margin = SnapCovePinWindow::snapCoveFrameMargin();
             const QRect geometry = result.selectionDip.adjusted(-margin, -margin, margin, margin);
-            SnapCovePinCreateSpec spec;
-            spec.baseImage = result.image;
-            spec.displayImage = result.image;
-            spec.geometryDip = geometry;
-            spec.kind = QStringLiteral("image");
-            snapCoveCreatePin(spec);
+            snapCoveCreatePinFromFreshCapture(result.image, result.selectionPhysical, geometry);
         },
         &overlayError);
     if (!started)
@@ -1223,6 +1312,31 @@ void SnapCovePinPlugin::snapCoveShowGroupMenu()
     }
 }
 
+SnapCovePinHost* SnapCovePinPlugin::snapCovePinHostForGeometry(const QRect& geometryDip)
+{
+    QScreen* target = QGuiApplication::screenAt(geometryDip.center());
+    if (!target)
+    {
+        target = QGuiApplication::primaryScreen();
+    }
+    if (!target)
+    {
+        return nullptr;
+    }
+    if (SnapCovePinHost* existing = snapCovePinHosts_.value(target))
+    {
+        if (existing->isVisible())
+        {
+            existing->raise();
+        }
+        return existing;
+    }
+    auto* host = new SnapCovePinHost(target);
+    host->setGeometry(target->geometry());
+    snapCovePinHosts_.insert(target, host);
+    return host;
+}
+
 bool SnapCovePinPlugin::snapCoveAddWindow(const SnapCovePinRecord& record, const QImage& baseImage,
                                           const QImage& displayImage, bool animateFade)
 {
@@ -1231,7 +1345,14 @@ bool SnapCovePinPlugin::snapCoveAddWindow(const SnapCovePinRecord& record, const
     {
         return false;
     }
-    auto* window = new SnapCovePinWindow();
+    SnapCovePinHost* host = nullptr;
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+    if (snapCoveIsWaylandSession())
+    {
+        host = snapCovePinHostForGeometry(record.geometryDip);
+    }
+#endif
+    auto* window = new SnapCovePinWindow(host);
     SnapCovePinRecord stored = record;
     window->snapCoveSetKind(stored.kind);
     window->snapCoveSetTitle(record.title);
@@ -1247,7 +1368,7 @@ bool SnapCovePinPlugin::snapCoveAddWindow(const SnapCovePinRecord& record, const
     window->snapCoveSetLocked(record.locked);
     window->snapCoveSetAlwaysOnTop(record.alwaysOnTop);
     window->snapCoveSetKeepRatio(record.keepRatio);
-    window->setGeometry(record.geometryDip);
+    window->snapCoveSetGlobalGeometry(record.geometryDip);
     const bool ocrBoxesVisible = snapCoveConfigBool(QStringLiteral("ocrShowBoxes"), false);
     window->snapCoveSetContent(displayImage, baseImage, record.annotationJson);
     window->snapCoveSetOcrBoxesVisible(ocrBoxesVisible);
@@ -1325,8 +1446,23 @@ bool SnapCovePinPlugin::snapCoveAddWindow(const SnapCovePinRecord& record, const
 
     if (record.visible)
     {
+#ifdef Q_OS_LINUX
+        if (host)
+        {
+            SNAPCOVE_LOG_INFO(QStringLiteral("贴图挂载到承载宿主: %1")
+                                  .arg(host->snapCoveTargetScreen()
+                                           ? host->snapCoveTargetScreen()->name()
+                                           : QStringLiteral("(未知)")));
+        }
+#endif
         window->show();
         window->snapCoveEnsureOnScreen();
+#ifdef Q_OS_LINUX
+        if (host)
+        {
+            host->snapCoveRefreshMask();
+        }
+#endif
         if (animateFade)
         {
             const int fadeInMs =
@@ -1826,7 +1962,7 @@ void SnapCovePinPlugin::snapCoveAnnotatePin(const QString& id)
     }
 
     const int margin = SnapCovePinWindow::snapCoveFrameMargin();
-    const QRect outer = window->geometry();
+    const QRect outer = window->snapCoveGlobalGeometry();
     const QRect content = outer.adjusted(margin, margin, -margin, -margin);
     if (content.width() < 2 || content.height() < 2)
     {
@@ -1852,7 +1988,8 @@ void SnapCovePinPlugin::snapCoveAnnotatePin(const QString& id)
     {
         if (guardedWindow)
         {
-            guardedWindow->move(guardedWindow->pos() + deltaDip);
+            guardedWindow->snapCoveMoveGlobal(guardedWindow->snapCoveGlobalGeometry().topLeft() +
+                                              deltaDip);
         }
     };
     request.liveSelection = false;
@@ -2020,7 +2157,7 @@ void SnapCovePinPlugin::snapCoveShowContextMenu(const QString& id, const QPoint&
         return;
     }
 
-    QMenu menu;
+    QMenu menu(window);
     snapCoveApplyMenuStyle(&menu);
     if (!window->snapCoveTitle().isEmpty())
     {
@@ -2966,7 +3103,7 @@ void SnapCovePinPlugin::snapCoveSyncRecord(const QString& id)
     {
         return;
     }
-    it->geometryDip = window->geometry();
+    it->geometryDip = window->snapCoveGlobalGeometry();
     it->opacity = window->snapCoveOpacity();
     it->rotation = window->snapCoveRotation();
     it->flipHorizontal = window->snapCoveFlipHorizontal();

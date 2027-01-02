@@ -12,6 +12,7 @@
 #include <snapcove/SnapCoveAnnotationRegistryInterface.h>
 #include <snapcove/SnapCoveAnnotationToolInterface.h>
 #include <snapcove/SnapCoveFloatingBar.h>
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveLog.h>
 #include <snapcove/SnapCovePopupLayer.h>
 #include <snapcove/SnapCoveTranslationInterface.h>
@@ -41,6 +42,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QWindow>
 
 #include <algorithm>
 #include <functional>
@@ -388,8 +390,11 @@ SnapCoveAnnotationToolBar::SnapCoveAnnotationToolBar(SnapCoveAnnotationRegistryI
     layout->setSpacing(2);
     if (snapCoveInlineMode_)
     {
-        setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
-                       Qt::WindowDoesNotAcceptFocus | Qt::NoDropShadowWindowHint);
+        if (!parentWidget())
+        {
+            setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
+                           Qt::WindowDoesNotAcceptFocus | Qt::NoDropShadowWindowHint);
+        }
         setObjectName(QStringLiteral("snapCoveInlineToolBar"));
         setAttribute(Qt::WA_StyledBackground, true);
         setAttribute(Qt::WA_TranslucentBackground, true);
@@ -731,9 +736,16 @@ void SnapCoveAnnotationToolBar::snapCoveBuildStylePanel()
     {
         return;
     }
-    snapCoveStylePopup_ =
-        new QWidget(this, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
-                              Qt::NoDropShadowWindowHint);
+    if (isHosted())
+    {
+        snapCoveStylePopup_ = new QWidget(parentWidget());
+    }
+    else
+    {
+        snapCoveStylePopup_ =
+            new QWidget(this, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
+                                  Qt::NoDropShadowWindowHint);
+    }
     snapCoveStylePopup_->setObjectName(QStringLiteral("snapCoveInlineStylePopup"));
     snapCoveStylePopup_->setAttribute(Qt::WA_StyledBackground, true);
     snapCoveStylePopup_->setAttribute(Qt::WA_TranslucentBackground, true);
@@ -845,10 +857,16 @@ void SnapCoveAnnotationToolBar::setStylePanelVisible(bool visible)
                            {
                                if (snapCoveStylePopup_ && snapCoveStylePopup_->isVisible())
                                {
-                                   snapcove::setWindowTopmost(
-                                       quintptr(snapCoveStylePopup_->winId()), true);
+                                   if (!isHosted())
+                                   {
+                                       snapcove::setWindowTopmost(
+                                           quintptr(snapCoveStylePopup_->winId()), true);
+                                   }
                                    snapCoveStylePopup_->raise();
-                                   snapcove::SnapCovePopupLayer::promoteVisiblePopups();
+                                   if (!isHosted())
+                                   {
+                                       snapcove::SnapCovePopupLayer::promoteVisiblePopups();
+                                   }
                                }
                            });
         if (snapCoveStylePanel_)
@@ -995,7 +1013,7 @@ void SnapCoveAnnotationToolBar::snapCovePositionStylePanel()
 
     if (snapCoveStylePopupManual_)
     {
-        const QPoint manual = snapCoveStylePopup_->pos();
+        const QPoint manual = snapCoveStylePopup_->pos() + snapCoveHostOrigin_;
         const int clampedX =
             std::clamp(manual.x(), available.left() + 6,
                        std::max(available.left() + 6, available.right() - width - 6));
@@ -1004,7 +1022,8 @@ void SnapCoveAnnotationToolBar::snapCovePositionStylePanel()
                        std::max(available.top() + 6, available.bottom() - height - 6));
         if (clampedX != manual.x() || clampedY != manual.y())
         {
-            snapCoveStylePopup_->move(clampedX, clampedY);
+            snapCoveStylePopup_->move(clampedX - snapCoveHostOrigin_.x(),
+                                      clampedY - snapCoveHostOrigin_.y());
         }
         return;
     }
@@ -1019,8 +1038,11 @@ void SnapCoveAnnotationToolBar::snapCovePositionStylePanel()
                    std::max(available.left() + 6, available.right() - width - 6));
     y = std::clamp(y, available.top() + 6,
                    std::max(available.top() + 6, available.bottom() - height - 6));
-    snapCoveStylePopup_->move(x, y);
-    snapcove::SnapCovePopupLayer::promoteVisiblePopups();
+    snapCoveStylePopup_->move(x - snapCoveHostOrigin_.x(), y - snapCoveHostOrigin_.y());
+    if (!isHosted())
+    {
+        snapcove::SnapCovePopupLayer::promoteVisiblePopups();
+    }
 }
 
 void SnapCoveAnnotationToolBar::snapCoveBuildMoveMarker(QHBoxLayout* layout)
@@ -1031,6 +1053,19 @@ void SnapCoveAnnotationToolBar::snapCoveBuildMoveMarker(QHBoxLayout* layout)
                                             : QStringLiteral("按住拖动工具栏，双击恢复自动跟随"));
     marker->onPressed = [this](const QPoint& global)
     {
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+        if (snapCoveIsWaylandSession())
+        {
+            if (QWindow* handle = windowHandle())
+            {
+                if (handle->startSystemMove())
+                {
+                    snapCoveArrangeManual_ = true;
+                    return;
+                }
+            }
+        }
+#endif
         snapCoveDragging_ = true;
         snapCoveDragOffset_ = global - pos();
     };
@@ -1783,7 +1818,7 @@ void SnapCoveAnnotationToolBar::snapCoveReadjustPos()
         barSize, snapCovePrimaryRefRect_, snapCoveAvailableRect(), snapCoveLimitRefRect_);
     if (placement.rect.isValid())
     {
-        move(placement.rect.topLeft());
+        move(placement.rect.topLeft() - snapCoveHostOrigin_);
         snapCoveSyncScreenScale();
         QTimer::singleShot(0, this, [this] { snapCoveSyncScreenScale(); });
     }
@@ -1839,20 +1874,39 @@ void SnapCoveAnnotationToolBar::resetArrange()
     snapCoveReadjustPos();
 }
 
+void SnapCoveAnnotationToolBar::setHostOrigin(const QPoint& globalOrigin)
+{
+    snapCoveHostOrigin_ = globalOrigin;
+}
+
+bool SnapCoveAnnotationToolBar::isHosted() const
+{
+    return snapCoveInlineMode_ && parentWidget() != nullptr;
+}
+
 void SnapCoveAnnotationToolBar::raiseBar()
 {
     if (!snapCoveInlineMode_ || !isVisible())
     {
         return;
     }
-    snapcove::setWindowTopmost(quintptr(winId()), true);
+    if (!isHosted())
+    {
+        snapcove::setWindowTopmost(quintptr(winId()), true);
+    }
     raise();
     if (snapCoveStylePopup_ && snapCoveStylePopup_->isVisible())
     {
         snapCoveStylePopup_->raise();
-        snapcove::setWindowTopmost(quintptr(snapCoveStylePopup_->winId()), true);
+        if (!isHosted())
+        {
+            snapcove::setWindowTopmost(quintptr(snapCoveStylePopup_->winId()), true);
+        }
     }
-    snapcove::SnapCovePopupLayer::promoteVisiblePopups();
+    if (!isHosted())
+    {
+        snapcove::SnapCovePopupLayer::promoteVisiblePopups();
+    }
 }
 
 void SnapCoveAnnotationToolBar::showEvent(QShowEvent* event)
@@ -1885,8 +1939,22 @@ void SnapCoveAnnotationToolBar::mousePressEvent(QMouseEvent* event)
 {
     if (snapCoveInlineMode_ && event->button() == Qt::LeftButton)
     {
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+        if (!isHosted() && snapCoveIsWaylandSession())
+        {
+            if (QWindow* handle = windowHandle())
+            {
+                if (handle->startSystemMove())
+                {
+                    snapCoveArrangeManual_ = true;
+                    event->accept();
+                    return;
+                }
+            }
+        }
+#endif
         snapCoveDragging_ = true;
-        snapCoveDragOffset_ = event->globalPosition().toPoint() - pos();
+        snapCoveDragOffset_ = event->globalPosition().toPoint() - pos() - snapCoveHostOrigin_;
         event->accept();
         return;
     }
@@ -1898,7 +1966,7 @@ void SnapCoveAnnotationToolBar::mouseMoveEvent(QMouseEvent* event)
     if (snapCoveInlineMode_ && snapCoveDragging_ && (event->buttons() & Qt::LeftButton))
     {
         snapCoveArrangeManual_ = true;
-        move(event->globalPosition().toPoint() - snapCoveDragOffset_);
+        move(event->globalPosition().toPoint() - snapCoveDragOffset_ - snapCoveHostOrigin_);
         event->accept();
         return;
     }
@@ -1942,7 +2010,7 @@ bool SnapCoveAnnotationToolBar::eventFilter(QObject* watched, QEvent* event)
                 break;
             }
             snapCoveStylePopup_->move(mouse->globalPosition().toPoint() -
-                                      snapCoveStylePopupDragOffset_);
+                                      snapCoveStylePopupDragOffset_ - snapCoveHostOrigin_);
             mouse->accept();
             return true;
         }
@@ -2048,7 +2116,7 @@ void SnapCoveAnnotationToolBar::beginStylePopupDrag(const QPoint& globalPress)
     }
     snapCoveStylePopupDragging_ = true;
     snapCoveStylePopupManual_ = true;
-    snapCoveStylePopupDragOffset_ = globalPress - snapCoveStylePopup_->pos();
+    snapCoveStylePopupDragOffset_ = globalPress - snapCoveStylePopup_->pos() - snapCoveHostOrigin_;
     snapCoveRaiseStylePopupToTop();
     snapCoveGrabStylePopupMouse();
     if (qApp)
@@ -2066,7 +2134,7 @@ void SnapCoveAnnotationToolBar::moveStylePopupDragTo(const QPoint& globalPos)
     {
         return;
     }
-    snapCoveStylePopup_->move(globalPos - snapCoveStylePopupDragOffset_);
+    snapCoveStylePopup_->move(globalPos - snapCoveStylePopupDragOffset_ - snapCoveHostOrigin_);
 }
 
 void SnapCoveAnnotationToolBar::endStylePopupDrag()
@@ -2120,8 +2188,11 @@ void SnapCoveAnnotationToolBar::snapCoveRaiseStylePopupToTop()
         return;
     }
     snapCoveStylePopup_->raise();
-    snapcove::setWindowTopmost(quintptr(snapCoveStylePopup_->winId()), true);
-    snapcove::SnapCovePopupLayer::promoteVisiblePopups();
+    if (!isHosted())
+    {
+        snapcove::setWindowTopmost(quintptr(snapCoveStylePopup_->winId()), true);
+        snapcove::SnapCovePopupLayer::promoteVisiblePopups();
+    }
 }
 
 }

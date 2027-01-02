@@ -23,11 +23,13 @@
 #include <QStringList>
 #include <QVector>
 
+class QScreen;
 class QTimer;
 
 namespace snapcove
 {
 
+class SnapCovePinHost;
 class SnapCovePinWindow;
 class SnapCovePluginContext;
 class SnapCoveOcrService;
@@ -71,6 +73,9 @@ class SnapCovePinPlugin final : public SnapCovePluginInterface
     void snapCoveStartPinRegionOverlay(const QVector<SnapCoveCaptureFrame>& frames,
                                        qint64 captureElapsedMs);
     void snapCoveCancelCaptureTask();
+    void snapCoveCreatePinFromFreshCapture(const QImage& fallback,
+                                           const QRect& selectionPhysical,
+                                           const QRect& geometryDip);
     void snapCovePinClipboard();
     void snapCovePinFiles();
     void snapCoveToggleAll();
@@ -87,6 +92,7 @@ class SnapCovePinPlugin final : public SnapCovePluginInterface
     void snapCoveRemovePin(const QString& id, bool rememberClosed);
     void snapCoveDestroyPin(const QString& id);
     void snapCoveDeleteAllWindows();
+    SnapCovePinHost* snapCovePinHostForGeometry(const QRect& geometryDip);
     void snapCoveApplyGroupFilter();
 
     void snapCoveCopyPin(const QString& id);
@@ -151,10 +157,12 @@ class SnapCovePinPlugin final : public SnapCovePluginInterface
     QObject* snapCoveTaskContext_ = nullptr;
     QVector<QFutureWatcherBase*> snapCovePinImageWrites_;
     QFutureWatcherBase* snapCoveCaptureWatcher_ = nullptr;
+    QFutureWatcherBase* snapCoveRecaptureWatcher_ = nullptr;
     bool snapCoveCaptureCursorSet_ = false;
 
     QHash<QString, SnapCovePinRecord> snapCoveRecords_;
     QHash<QString, SnapCovePinWindow*> snapCoveWindows_;
+    QHash<QScreen*, SnapCovePinHost*> snapCovePinHosts_;
     QHash<QString, quint64> snapCoveOcrGenerations_;
     QStringList snapCoveOcrAutoQueue_;
     QString snapCoveOcrInFlight_;

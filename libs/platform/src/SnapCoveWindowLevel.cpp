@@ -11,6 +11,7 @@
 #elif defined(Q_OS_MACOS)
 #include <snapcove/SnapCoveMacSupport.h>
 #elif defined(Q_OS_LINUX)
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveX11Support.h>
 #endif
 
@@ -46,6 +47,10 @@ bool setWindowTopmost(quintptr nativeWindow, bool topmost)
     }
     return changed;
 #elif defined(Q_OS_LINUX)
+    if (snapCoveIsWaylandSession())
+    {
+        return false;
+    }
     return x11::setWindowAbove(nativeWindow, topmost);
 #else
     Q_UNUSED(topmost)

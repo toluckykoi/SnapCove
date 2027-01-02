@@ -23,6 +23,10 @@
 #include <X11/Xlib.h>
 #endif
 
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
 #if defined(Q_OS_WIN)
 #include <windows.h>
 #endif
@@ -114,6 +118,13 @@ int main(int argc, char* argv[])
 #endif
 
     snapcove::enableProcessDpiAwareness();
+
+#if defined(__GLIBC__)
+
+    mallopt(M_MMAP_THRESHOLD, 128 * 1024);
+    mallopt(M_TRIM_THRESHOLD, 128 * 1024);
+    mallopt(M_ARENA_MAX, 4);
+#endif
 
 #if defined(Q_OS_LINUX)
 

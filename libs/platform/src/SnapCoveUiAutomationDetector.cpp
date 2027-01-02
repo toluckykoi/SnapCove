@@ -23,6 +23,7 @@
 #include <thread>
 
 #elif defined(Q_OS_LINUX)
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveX11Support.h>
 
 #include <QCoreApplication>
@@ -1554,6 +1555,10 @@ bool snapCoveDetectAtspi(const QPoint& point, quintptr windowHandle,
     {
         *element = SnapCoveUiAutomationElement{};
     }
+    if (snapcove::snapCoveIsWaylandSession())
+    {
+        return false;
+    }
     if (QCoreApplication::instance() &&
         QThread::currentThread() != QCoreApplication::instance()->thread())
     {
@@ -1891,6 +1896,10 @@ bool snapCoveDetectFocusedTextInputAtspi(QRect* rect)
     if (rect)
     {
         *rect = QRect();
+    }
+    if (snapcove::snapCoveIsWaylandSession())
+    {
+        return false;
     }
     if (QCoreApplication::instance() &&
         QThread::currentThread() != QCoreApplication::instance()->thread())

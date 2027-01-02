@@ -25,7 +25,7 @@ namespace snapcove
 struct SnapCoveOcrEngineSettings
 {
     QString modelDirectory;
-    int detLimitSideLen = 2000;
+    int detLimitSideLen = 1280;
     int threads = 0;
     float minConfidence = 0.5F;
     bool useCls = true;

@@ -17,11 +17,14 @@
 #include <QStringList>
 #include <QVariantMap>
 
+class QScreen;
+
 namespace snapcove
 {
 
 class SnapCoveOcrService;
 class SnapCovePluginContext;
+class SnapCoveTranslateHost;
 class SnapCoveTranslateService;
 class SnapCoveTranslateWindow;
 
@@ -66,6 +69,7 @@ class SnapCoveTranslatePlugin final : public SnapCovePluginInterface
     void snapCoveTriggerSettings();
     bool snapCoveTriggerCapture();
     void snapCoveReloadWindows();
+    SnapCoveTranslateHost* snapCoveTranslateHostForGeometry(const QRect& geometryDip);
     QString snapCoveText(const QString& key, const QString& fallback) const;
 
     SnapCovePluginContext* snapCoveContext_ = nullptr;
@@ -74,6 +78,7 @@ class SnapCoveTranslatePlugin final : public SnapCovePluginInterface
     QPointer<SnapCoveTranslateWindow> snapCoveTextWindow_;
     QHash<QString, QPointer<SnapCoveTranslateWindow>> snapCoveImageWindows_;
     QStringList snapCoveImageWindowOrder_;
+    QHash<QScreen*, SnapCoveTranslateHost*> snapCoveTranslateHosts_;
 
     struct SnapCoveInlineTranslation
     {

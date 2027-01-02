@@ -6,6 +6,10 @@
 
 #include <snapcove/SnapCovePinWindow.h>
 
+#include <snapcove/SnapCoveLinuxSession.h>
+#include <snapcove/SnapCoveLog.h>
+#include <snapcove/SnapCovePinHost.h>
+
 #include <QCloseEvent>
 #include <QContextMenuEvent>
 #include <QCursor>
@@ -74,6 +78,64 @@ bool SnapCovePinWindow::snapCoveCompositingAvailable()
     return snapCoveCompositingAvailable_;
 }
 
+bool SnapCovePinWindow::snapCoveIsHosted() const
+{
+    return qobject_cast<SnapCovePinHost*>(parentWidget()) != nullptr;
+}
+
+QRect SnapCovePinWindow::snapCoveGlobalGeometry() const
+{
+    if (snapCoveIsHosted() && snapCoveGlobalRect_.isValid())
+    {
+        return snapCoveGlobalRect_;
+    }
+    if (snapCoveIsHosted())
+    {
+        if (auto* host = qobject_cast<SnapCovePinHost*>(parentWidget()))
+        {
+            return QRect(host->snapCoveMapToGlobal(pos()), size());
+        }
+        return QRect(mapToGlobal(QPoint(0, 0)), size());
+    }
+    return geometry();
+}
+
+void SnapCovePinWindow::snapCoveSetGlobalGeometry(const QRect& geometry)
+{
+    snapCoveGlobalRect_ = geometry;
+    snapCoveApplyGlobalGeometry();
+}
+
+void SnapCovePinWindow::snapCoveMoveGlobal(const QPoint& topLeft)
+{
+    snapCoveGlobalRect_.moveTopLeft(topLeft);
+    snapCoveApplyGlobalGeometry();
+}
+
+QPoint SnapCovePinWindow::snapCoveMapToGlobalPoint(const QPoint& localPos) const
+{
+    if (auto* host = qobject_cast<SnapCovePinHost*>(parentWidget()))
+    {
+        return host->snapCoveMapToGlobal(pos() + localPos);
+    }
+    return mapToGlobal(localPos);
+}
+
+void SnapCovePinWindow::snapCoveApplyGlobalGeometry()
+{
+    if (auto* host = qobject_cast<SnapCovePinHost*>(parentWidget()))
+    {
+        setGeometry(QRect(host->snapCoveMapFromGlobal(snapCoveGlobalRect_.topLeft()),
+                          snapCoveGlobalRect_.size()));
+        return;
+    }
+    if (snapCoveGlobalRect_.isValid())
+    {
+        setGeometry(snapCoveGlobalRect_);
+    }
+}
+
+
 SnapCovePinWindow::SnapCovePinWindow(QWidget* parent) : QWidget(parent)
 {
     snapCoveLastInteractionMs_ = QDateTime::currentMSecsSinceEpoch();
@@ -115,6 +177,21 @@ int SnapCovePinWindow::snapCoveFrameMargin()
 
 void SnapCovePinWindow::snapCoveApplyWindowFlags()
 {
+    if (snapCoveIsHosted())
+    {
+        const bool wasVisible = isVisible();
+        const bool compositing = snapCoveCompositingAvailable();
+        setAttribute(Qt::WA_TranslucentBackground, compositing);
+        setAttribute(Qt::WA_NoSystemBackground, !compositing);
+        setAttribute(Qt::WA_TransparentForMouseEvents, snapCoveMouseThrough_);
+        snapCoveApplyShapeMask();
+        if (wasVisible)
+        {
+            show();
+            raise();
+        }
+        return;
+    }
     Qt::WindowFlags flags = Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint;
     if (snapCoveAlwaysOnTop_)
     {
@@ -492,7 +569,7 @@ void SnapCovePinWindow::snapCoveUpdateVisibility()
 void SnapCovePinWindow::snapCoveRotateBy90()
 {
     snapCoveClearOcrSelection();
-    const QRect geometry = this->geometry();
+    const QRect geometry = snapCoveGlobalGeometry();
     const QSize oldSize = snapCoveContentRect().size();
     snapCoveRotation_ = snapCoveNormalizeRotation(snapCoveRotation_ + 90);
     snapCoveUpdatePixmap();
@@ -501,7 +578,8 @@ void SnapCovePinWindow::snapCoveRotateBy90()
     const int outerWidth = newSize.width() + 2 * snapCovePinShadowMargin;
     const int outerHeight = newSize.height() + 2 * snapCovePinShadowMargin;
     const QPoint center = geometry.center();
-    setGeometry(center.x() - outerWidth / 2, center.y() - outerHeight / 2, outerWidth, outerHeight);
+    snapCoveSetGlobalGeometry(
+        QRect(center.x() - outerWidth / 2, center.y() - outerHeight / 2, outerWidth, outerHeight));
     snapCoveRememberPhysicalContentSize();
     emit snapCoveStateChanged();
 }
@@ -732,7 +810,8 @@ void SnapCovePinWindow::snapCoveSetOcrResult(const SnapCoveOcrResult& result)
     }
     if (underMouse())
     {
-        snapCoveUpdateCursor(mapFromGlobal(QCursor::pos()));
+        const QPoint pinOrigin = snapCoveMapToGlobalPoint(QPoint(0, 0));
+        snapCoveUpdateCursor(QCursor::pos() - pinOrigin);
     }
 }
 
@@ -1283,7 +1362,9 @@ void SnapCovePinWindow::mousePressEvent(QMouseEvent* event)
         return;
     }
     snapCovePressGlobal_ = event->globalPosition().toPoint();
-    snapCoveStartGeometry_ = geometry();
+    snapCoveSystemDragOrigin_ = event->position().toPoint();
+    snapCoveSystemDragActive_ = false;
+    snapCoveStartGeometry_ = snapCoveGlobalGeometry();
     snapCoveStartContentSize_ = snapCoveContentRect().size();
     snapCoveAspect_ = snapCovePixmap_.height() > 0
                           ? qreal(snapCovePixmap_.width()) / snapCovePixmap_.height()
@@ -1298,7 +1379,7 @@ void SnapCovePinWindow::mousePressEvent(QMouseEvent* event)
     else
     {
         snapCoveMoving_ = true;
-        snapCoveMoveOffset_ = snapCovePressGlobal_ - geometry().topLeft();
+        snapCoveMoveOffset_ = snapCovePressGlobal_ - snapCoveGlobalGeometry().topLeft();
         snapCoveResetShake();
     }
     event->accept();
@@ -1330,11 +1411,39 @@ void SnapCovePinWindow::mouseMoveEvent(QMouseEvent* event)
         event->accept();
         return;
     }
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+    if ((snapCoveMoving_ || snapCoveResizing_) && snapCoveIsWaylandSession() &&
+        !snapCoveIsHosted())
+    {
+        if (!snapCoveSystemDragActive_)
+        {
+            const QPoint delta = event->position().toPoint() - snapCoveSystemDragOrigin_;
+            if (delta.manhattanLength() > 4)
+            {
+                if (QWindow* handle = windowHandle())
+                {
+                    const bool started =
+                        snapCoveResizing_ ? handle->startSystemResize(snapCoveResizeEdges_)
+                                          : handle->startSystemMove();
+                    snapCoveSystemDragActive_ = started;
+                    SNAPCOVE_LOG_INFO(logcategory::Platform,
+                                      QStringLiteral("贴图 Wayland 系统拖动: %1 (resize=%2 edges=%3)")
+                                          .arg(started ? QStringLiteral("已接管")
+                                                       : QStringLiteral("未接管"))
+                                          .arg(snapCoveResizing_ ? 1 : 0)
+                                          .arg(int(snapCoveResizeEdges_)));
+                }
+            }
+        }
+        event->accept();
+        return;
+    }
+#endif
     const QPoint global = event->globalPosition().toPoint();
     if (snapCoveMoving_)
     {
         snapCoveTrackShake(global);
-        move(global - snapCoveMoveOffset_);
+        snapCoveMoveGlobal(global - snapCoveMoveOffset_);
         event->accept();
         return;
     }
@@ -1414,7 +1523,7 @@ void SnapCovePinWindow::mouseMoveEvent(QMouseEvent* event)
     {
         y = snapCoveStartGeometry_.y() + snapCoveStartGeometry_.height() - outerHeight;
     }
-    setGeometry(x, y, outerWidth, outerHeight);
+    snapCoveSetGlobalGeometry(QRect(x, y, outerWidth, outerHeight));
     event->accept();
 }
 
@@ -1441,6 +1550,7 @@ void SnapCovePinWindow::mouseReleaseEvent(QMouseEvent* event)
     const bool resized = snapCoveResizing_;
     snapCoveMoving_ = false;
     snapCoveResizing_ = false;
+    snapCoveSystemDragActive_ = false;
     snapCoveResizeEdges_ = Qt::Edges();
     snapCoveResetShake();
     if (changed)
@@ -1563,10 +1673,11 @@ void SnapCovePinWindow::wheelEvent(QWheelEvent* event)
     QSize content = snapCoveContentRect().size();
     content.setWidth(qMax(snapCovePinMinimumContent, qRound(content.width() * factor)));
     content.setHeight(qMax(snapCovePinMinimumContent, qRound(content.height() * factor)));
-    const QPoint center = geometry().center();
+    const QPoint center = snapCoveGlobalGeometry().center();
     const int outerWidth = content.width() + 2 * snapCovePinShadowMargin;
     const int outerHeight = content.height() + 2 * snapCovePinShadowMargin;
-    setGeometry(center.x() - outerWidth / 2, center.y() - outerHeight / 2, outerWidth, outerHeight);
+    snapCoveSetGlobalGeometry(
+        QRect(center.x() - outerWidth / 2, center.y() - outerHeight / 2, outerWidth, outerHeight));
     snapCoveRememberPhysicalContentSize();
     emit snapCoveStateChanged();
     event->accept();
@@ -1598,6 +1709,13 @@ void SnapCovePinWindow::showEvent(QShowEvent* event)
     QWidget::showEvent(event);
     snapCoveBindScreenSignals();
     snapCoveScreen_ = screen();
+    if (snapCoveIsHosted())
+    {
+        if (QWidget* host = parentWidget())
+        {
+            host->raise();
+        }
+    }
 }
 
 void SnapCovePinWindow::snapCoveBindScreenSignals()
@@ -1657,12 +1775,12 @@ void SnapCovePinWindow::snapCoveSyncScreenGeometry(QScreen* targetScreen)
     content = content.expandedTo(QSize(snapCovePinMinimumContent, snapCovePinMinimumContent));
     const int outerWidth = content.width() + 2 * snapCovePinShadowMargin;
     const int outerHeight = content.height() + 2 * snapCovePinShadowMargin;
-    const QRect current = geometry();
+    const QRect current = snapCoveGlobalGeometry();
     if (current.width() == outerWidth && current.height() == outerHeight)
     {
         return;
     }
-    setGeometry(current.x(), current.y(), outerWidth, outerHeight);
+    snapCoveSetGlobalGeometry(QRect(current.x(), current.y(), outerWidth, outerHeight));
 }
 
 void SnapCovePinWindow::snapCoveRememberPhysicalContentSize()
@@ -1894,14 +2012,14 @@ void SnapCovePinWindow::dropEvent(QDropEvent* event)
         return;
     }
 
-    const QPoint globalPos = mapToGlobal(event->position().toPoint());
+    const QPoint globalPos = snapCoveMapToGlobalPoint(event->position().toPoint());
     emit snapCoveDropRequested(image, files, text, globalPos, hasImage);
     event->acceptProposedAction();
 }
 
 void SnapCovePinWindow::snapCoveEnsureOnScreen()
 {
-    const QRect current = geometry();
+    const QRect current = snapCoveGlobalGeometry();
 
     QScreen* best = nullptr;
     int bestArea = 0;
@@ -1936,7 +2054,7 @@ void SnapCovePinWindow::snapCoveEnsureOnScreen()
                              qMax(available.top(), available.bottom() - size.height() + 1));
     if (x != current.x() || y != current.y() || size != current.size())
     {
-        setGeometry(x, y, size.width(), size.height());
+        snapCoveSetGlobalGeometry(QRect(x, y, size.width(), size.height()));
     }
 }
 

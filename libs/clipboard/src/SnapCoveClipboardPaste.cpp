@@ -34,6 +34,7 @@
 #endif
 
 #if defined(Q_OS_LINUX)
+#include <snapcove/SnapCoveLinuxSession.h>
 #include <snapcove/SnapCoveX11Support.h>
 #elif defined(Q_OS_MACOS)
 #include <snapcove/SnapCoveMacSupport.h>
@@ -867,6 +868,12 @@ bool SnapCoveClipboardPaste::snapCoveWriteNative(const QVector<SnapCoveClipboard
 bool SnapCoveClipboardPaste::rememberForegroundWindow()
 {
 #if defined(Q_OS_LINUX)
+    if (snapCoveIsWaylandSession())
+    {
+        SNAPCOVE_LOG_DEBUG(logcategory::Platform,
+                           QStringLiteral("记录粘贴目标跳过: Wayland 会话不支持读取活动窗口"));
+        return false;
+    }
     const quintptr window = x11::activeWindow();
     if (!window)
     {
@@ -939,6 +946,14 @@ bool SnapCoveClipboardPaste::activateTarget(QString* error) const
     if (error)
     {
         error->clear();
+    }
+    if (snapCoveIsWaylandSession())
+    {
+        if (error)
+        {
+            *error = QStringLiteral("Wayland 会话不支持自动激活其他应用窗口");
+        }
+        return false;
     }
     if (!snapCoveTargetWindow_)
     {
@@ -1086,6 +1101,14 @@ bool SnapCoveClipboardPaste::sendPaste(QString* error) const
     {
         error->clear();
     }
+    if (snapCoveIsWaylandSession())
+    {
+        if (error)
+        {
+            *error = QStringLiteral("Wayland 会话不支持向其他应用自动注入键盘事件");
+        }
+        return false;
+    }
     if (snapCovePasteDelayMs_ > 0)
     {
         QThread::msleep(static_cast<unsigned long>(snapCovePasteDelayMs_));
@@ -1220,6 +1243,14 @@ bool SnapCoveClipboardPaste::sendCopy(QString* error) const
     {
         error->clear();
     }
+    if (snapCoveIsWaylandSession())
+    {
+        if (error)
+        {
+            *error = QStringLiteral("Wayland 会话不支持向其他应用自动注入键盘事件");
+        }
+        return false;
+    }
     return x11::sendKeySequence(snapCoveCopyShortcut_, error);
 #elif defined(Q_OS_MACOS)
     if (error)
@@ -1245,6 +1276,14 @@ bool SnapCoveClipboardPaste::sendCut(QString* error) const
     if (error)
     {
         error->clear();
+    }
+    if (snapCoveIsWaylandSession())
+    {
+        if (error)
+        {
+            *error = QStringLiteral("Wayland 会话不支持向其他应用自动注入键盘事件");
+        }
+        return false;
     }
     return x11::sendKeySequence(snapCoveCutShortcut_, error);
 #elif defined(Q_OS_MACOS)
@@ -1310,6 +1349,10 @@ bool SnapCoveClipboardPaste::pasteToRememberedTarget(bool shouldSendPaste, QStri
 QString SnapCoveClipboardPaste::targetProcessName() const
 {
 #if defined(Q_OS_LINUX)
+    if (snapCoveIsWaylandSession())
+    {
+        return {};
+    }
     quintptr target = snapCoveTargetWindow_;
     if (!target)
     {
