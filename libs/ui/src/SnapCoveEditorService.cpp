@@ -13,7 +13,9 @@
 #include <snapcove/SnapCoveEventBusInterface.h>
 #include <snapcove/SnapCoveHistoryServiceInterface.h>
 #include <snapcove/SnapCoveInlineHost.h>
+#if defined(Q_OS_LINUX)
 #include <snapcove/SnapCoveLinuxSession.h>
+#endif
 #include <snapcove/SnapCoveLog.h>
 
 #include <QCoreApplication>
@@ -73,6 +75,7 @@ bool SnapCoveEditorService::openEditor(const SnapCoveEditorRequest& request, QSt
     SnapCoveCrashHandler::recordTrace(traceLine.constData());
 
     QWidget* host = nullptr;
+#if defined(Q_OS_LINUX)
     if (request.inlineMode && !request.inlineGeometryDip.isEmpty() && snapCoveIsWaylandSession())
     {
         const QRect inlineRect = request.inlineGeometryDip.normalized();
@@ -103,6 +106,7 @@ bool SnapCoveEditorService::openEditor(const SnapCoveEditorRequest& request, QSt
                               QStringLiteral("选区跨越多个屏幕，无法使用 Wayland 内联宿主窗口"));
         }
     }
+#endif
 
     auto* window = new SnapCoveEditorWindow(snapCoveRegistry_, snapCoveOutput_, snapCoveConfig_,
                                             snapCoveTranslation_, snapCoveHistory_, request, host,

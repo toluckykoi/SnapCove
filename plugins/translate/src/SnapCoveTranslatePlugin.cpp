@@ -10,7 +10,9 @@
 #include <snapcove/SnapCoveConfigServiceInterface.h>
 #include <snapcove/SnapCoveConfigTypes.h>
 #include <snapcove/SnapCoveEventBusInterface.h>
+#if defined(Q_OS_LINUX)
 #include <snapcove/SnapCoveLinuxSession.h>
+#endif
 #include <snapcove/SnapCoveLoggerInterface.h>
 #include <snapcove/SnapCoveOcrService.h>
 #include <snapcove/SnapCovePluginContext.h>
@@ -396,6 +398,7 @@ void SnapCoveTranslatePlugin::snapCoveOpenTextWindow(const QString& initialText,
     if (!snapCoveTextWindow_)
     {
         QWidget* hostWidget = nullptr;
+#if defined(Q_OS_LINUX)
         if (snapCoveIsWaylandSession())
         {
             QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
@@ -408,6 +411,7 @@ void SnapCoveTranslatePlugin::snapCoveOpenTextWindow(const QString& initialText,
                 hostWidget = snapCoveTranslateHostForGeometry(screen->geometry());
             }
         }
+#endif
         snapCoveTextWindow_ = new SnapCoveTranslateWindow(
             snapCoveService_, snapCoveOcrService_, snapCoveContext_->config(),
             snapCoveContext_->translation(), SnapCoveTranslateWindow::Mode::Text, hostWidget);
@@ -442,6 +446,7 @@ void SnapCoveTranslatePlugin::snapCoveOpenImageWindow(const QImage& image, const
     }
     snapCoveEnsureOcrService();
     QWidget* hostWidget = nullptr;
+#if defined(Q_OS_LINUX)
     if (snapCoveIsWaylandSession())
     {
         QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
@@ -454,6 +459,7 @@ void SnapCoveTranslatePlugin::snapCoveOpenImageWindow(const QImage& image, const
             hostWidget = snapCoveTranslateHostForGeometry(screen->geometry());
         }
     }
+#endif
     auto* window = new SnapCoveTranslateWindow(
         snapCoveService_, snapCoveOcrService_, snapCoveContext_->config(),
         snapCoveContext_->translation(), SnapCoveTranslateWindow::Mode::Image, hostWidget);

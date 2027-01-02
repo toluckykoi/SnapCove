@@ -55,7 +55,9 @@
 #include <snapcove/SnapCoveQuickPasteWindow.h>
 #include <snapcove/SnapCoveRecordService.h>
 #include <snapcove/SnapCoveRecordWindow.h>
+#if defined(Q_OS_LINUX)
 #include <snapcove/SnapCoveLinuxSession.h>
+#endif
 #include <snapcove/SnapCoveSettingsDialog.h>
 #include <snapcove/SnapCoveSettingsHost.h>
 #include <snapcove/SnapCoveSingleInstanceGuard.h>
@@ -2432,6 +2434,7 @@ void SnapCoveApplication::snapCoveOpenSettings()
     QWidget* parent = nullptr;
     SnapCoveSettingsHost* host = nullptr;
     QScreen* targetScreen = nullptr;
+#if defined(Q_OS_LINUX)
     if (snapCoveIsWaylandSession())
     {
         targetScreen = QGuiApplication::screenAt(QCursor::pos());
@@ -2442,6 +2445,7 @@ void SnapCoveApplication::snapCoveOpenSettings()
         host = snapCoveSettingsHostForScreen(targetScreen);
         parent = host;
     }
+#endif
 
     auto* dialog = new SnapCoveSettingsDialog(snapCoveConfig_.get(), snapCoveTranslation_.get(),
                                               parent, snapCoveClipboard_.get());

@@ -2,6 +2,14 @@
 
 本文件记录 SnapCove 的重要变更。
 
+## [1.1.1] - 2027-01-02
+
+### 修复
+- 修复 macOS / Windows 构建期失败：`SnapCoveOverlayManager.cpp` 中 `snapcove::x11::*` 调用补齐 `Q_OS_LINUX` 编译期守卫；`SnapCoveApplication.cpp`、`SnapCoveEditorService.cpp`、`SnapCoveTranslatePlugin.cpp` 中未守卫的 `snapCoveIsWaylandSession()` 调用一并补齐（非 Linux 不再引用仅 Linux 实现的符号），功能语义不变。
+
+### 变更
+- 版本号由 1.1.0 升级为 1.1.1。
+
 ## [1.1.0] - 2027-01-02
 
 ### 新增
